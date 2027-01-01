@@ -1077,6 +1077,7 @@ async function renderFilmWatch(token, id) {
               id="player"
               title="${esc(data.title)}"
               allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              allowfullscreen
               referrerpolicy="no-referrer"
             ></iframe>
             <div class="player-loading" id="player-loading" hidden><span class="spinner"></span>&nbsp;Memuat player...</div>
@@ -1326,6 +1327,21 @@ async function renderAnime(token, animeId) {
   }
 }
 
+const PLAYER_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-presentation";
+
+function needsPopupPermission(src) {
+  try {
+    const host = new URL(src).hostname.replace(/^www\./i, "").toLowerCase();
+    return (
+      host === "voe.sx" ||
+      host.endsWith(".voe.sx") ||
+      host.includes("vidmoly")
+    );
+  } catch {
+    return false;
+  }
+}
+
 function setPlayerSource(src) {
   const iframe = document.getElementById("player");
   const loading = document.getElementById("player-loading");
@@ -1335,6 +1351,10 @@ function setPlayerSource(src) {
     toast("Link streaming tidak tersedia.");
     return;
   }
+
+  // Blokir popup/iklan dari embed; host tertentu tetap diberi izin agar video tidak terkunci.
+  if (needsPopupPermission(src)) iframe.removeAttribute("sandbox");
+  else iframe.setAttribute("sandbox", PLAYER_SANDBOX);
 
   if (loading) loading.hidden = false;
   iframe.onload = () => {
@@ -1355,15 +1375,15 @@ function serverPriority(server) {
   const title = String(server.title || "").toLowerCase();
   if (title.includes("blogspot")) return 100;
   if (title.includes("google drive") || title.includes("gdrive")) return 96;
-  if (title.includes("vidmoly")) return 92;
-  if (title.includes("firestream")) return 88;
-  if (title.includes("voe")) return 84;
-  if (title.includes("frstream")) return 80;
+  if (title.includes("firestream")) return 94;
+  if (title.includes("frstream")) return 90;
+  if (title.includes("vidmoly")) return 88;
   if (title.includes("wibufile") || title.includes("premium")) return 80;
   if (title.includes("peeplayer")) return 76;
   if (title.includes("p2p")) return 72;
   if (title.includes("cast")) return 68;
   if (title.includes("hydrax")) return 64;
+  if (title.includes("voe")) return 58;
   if (title.includes("mega")) return 40;
   if (title.includes("vidhide")) return 30;
   if (title.includes("nakama") || title.includes("pixeldrain")) return 20;
@@ -1623,6 +1643,7 @@ async function renderEpisode(token, episodeId) {
               id="player"
               title="${esc(data.title)}"
               allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              allowfullscreen
               referrerpolicy="no-referrer"
             ></iframe>
             <div class="player-loading" id="player-loading" hidden><span class="spinner"></span>&nbsp;Memuat player...</div>
@@ -1747,14 +1768,6 @@ async function renderEpisode(token, episodeId) {
       </aside>
     </div>
   `;
-
-  bindEpisodePlayer({
-    token,
-    qualities,
-    initialUrl,
-    initialQualityIndex,
-    activeServerId,
-  });
 
   const sideList = document.getElementById("side-ep-list");
   const sideFilter = document.getElementById("side-ep-filter");
