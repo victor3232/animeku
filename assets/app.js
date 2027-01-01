@@ -224,37 +224,225 @@ function cardGrid(items, options = {}) {
   return `<div class="grid">${items.map((item) => animeCard(item, options)).join("")}</div>`;
 }
 
-function downloadsHtml(downloadUrl) {
-  const formats = downloadUrl?.formats || [];
-  if (!formats.length) {
-    return `<p style="margin:0;color:var(--muted)">Belum ada link download.</p>`;
+const UI_ICONS = {
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  sort: '<path d="M8 4v16m0 0-3-3m3 3 3-3M16 20V4m0 0-3 3m3-3 3 3"/>',
+  external: '<path d="M14 4h6v6m0-6-9 9M18 14v5H5V6h5"/>',
+  reload: '<path d="M20 11a8 8 0 1 0-2.3 6.7M20 4v7h-7"/>',
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  chevronRight: '<path d="m9 18 6-6-6-6"/>',
+  play: '<path d="m8 5 11 7-11 7z"/>',
+};
+
+function uiIcon(name) {
+  return `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">${UI_ICONS[name] || ""}</svg>`;
+}
+
+function qualityName(title) {
+  const raw = decodeEntities(title ?? "").trim();
+  const low = raw.toLowerCase();
+  if (!low || low === "unknown") return "Default";
+  if (/^\d{3,4}p$/i.test(raw)) return raw.toUpperCase();
+  if (low === "4k") return "4K";
+  return raw;
+}
+
+function formatMeta(title) {
+  const raw = decodeEntities(title ?? "").trim() || "Download";
+  const bracket = raw.match(/^([^[]+?)\s*\[(.+)\]$/);
+  if (bracket) {
+    return { group: "", label: bracket[1].trim(), note: bracket[2].trim() };
   }
-  return formats
-    .map(
-      (format) => `<details class="dl-group">
-        <summary>${esc(format.title)}</summary>
-        <div class="dl-body">
-          ${(format.qualities || [])
-            .map(
-              (quality) => `<div>
-                <div class="dl-quality-title">${esc(quality.title)}</div>
-                <div class="dl-links">
-                  ${(quality.urls || [])
-                    .map((link) => {
-                      const url = safeUrl(link.url);
-                      return url
-                        ? `<a class="dl-link" href="${url}" target="_blank" rel="noopener noreferrer">${esc(link.title)}</a>`
-                        : "";
-                    })
-                    .join("")}
-                </div>
-              </div>`
-            )
-            .join("")}
-        </div>
-      </details>`
-    )
+  const batch = raw.match(/^(.+?)\s+(MKV|MP4|x265)\b(?:\s*\(([^)]+)\))?$/i);
+  if (batch) {
+    return {
+      group: batch[1].trim(),
+      label: batch[2].trim(),
+      note: (batch[3] || "").trim(),
+    };
+  }
+  return { group: "", label: raw, note: "" };
+}
+
+function shortGroup(group) {
+  const match = String(group).match(/\bEpisode\s+(.+)$/i);
+  return match ? `Episode ${match[1]}` : group;
+}
+
+function normalizeDownloads(downloadUrl) {
+  return (downloadUrl?.formats || [])
+    .map((format) => {
+      const meta = formatMeta(format.title);
+      const qualities = (format.qualities || [])
+        .map((quality) => ({
+          title: qualityName(quality.title),
+          urls: (quality.urls || []).filter((link) => safeUrl(link?.url)),
+        }))
+        .filter((quality) => quality.urls.length);
+      return { ...meta, qualities };
+    })
+    .filter((format) => format.qualities.length);
+}
+
+function downloadGroups(formats) {
+  const seen = new Set();
+  const groups = [];
+  formats.forEach((format) => {
+    if (format.group && !seen.has(format.group)) {
+      seen.add(format.group);
+      groups.push(format.group);
+    }
+  });
+  return groups;
+}
+
+function pickChip(attr, index, label, active) {
+  return `<button class="pick-chip ${active ? "active" : ""}" type="button" data-${attr}="${index}" aria-pressed="${active}">${esc(label)}</button>`;
+}
+
+function episodeNumber(title) {
+  return String(title ?? "").trim().replace(/^(?:eps?\.?|episode)\s+/i, "");
+}
+
+function navEpisodeLabel(ep, fallback) {
+  const title = String(ep?.title ?? "").trim();
+  if (!title || /^(prev|next|previous|episode)$/i.test(title)) return fallback;
+  if (/^\d+$/.test(title)) return `Episode ${title}`;
+  return title;
+}
+
+function downloadLinkHtml(urls) {
+  return (urls || [])
+    .map((link, index) => {
+      const url = safeUrl(link?.url);
+      if (!url) return "";
+      const label = decodeEntities(link.title || `Link ${index + 1}`).trim();
+      const badge = label.charAt(0).toUpperCase() || "↓";
+      return `<a class="dl-link" href="${url}" target="_blank" rel="noopener noreferrer">
+        <span class="dl-link-badge" aria-hidden="true">${esc(badge)}</span>
+        <span class="dl-link-name">${esc(label)}</span>
+        ${uiIcon("external")}
+      </a>`;
+    })
     .join("");
+}
+
+function downloadsHtml(downloadUrl) {
+  const formats = normalizeDownloads(downloadUrl);
+  if (!formats.length) {
+    return `<p class="empty-note">Belum ada link download untuk episode ini.</p>`;
+  }
+
+  const groups = downloadGroups(formats);
+  const firstGroup = groups[0] || "";
+  const groupFormats = groups.length
+    ? formats.filter((format) => format.group === firstGroup)
+    : formats;
+  const first = groupFormats[0];
+
+  return `<div class="dl-picker" data-dl-picker>
+    ${
+      groups.length
+        ? `<div class="picker-row">
+            <span class="picker-label">Batch</span>
+            <div class="picker-chips" data-dl-groups role="group" aria-label="Pilih batch">
+              ${groups.map((group, i) => pickChip("dl-group", i, shortGroup(group), i === 0)).join("")}
+            </div>
+          </div>`
+        : ""
+    }
+    <div class="picker-row">
+      <span class="picker-label">Format</span>
+      <div class="picker-chips" data-dl-formats role="group" aria-label="Format download">
+        ${groupFormats.map((format, i) => pickChip("format-index", i, format.label, i === 0)).join("")}
+      </div>
+    </div>
+    <p class="format-note" data-dl-note ${first.note ? "" : "hidden"}>${esc(first.note)}</p>
+    <div class="picker-row">
+      <span class="picker-label">Resolusi</span>
+      <div class="picker-chips" data-dl-qualities role="group" aria-label="Resolusi download">
+        ${first.qualities.map((quality, i) => pickChip("quality-index", i, quality.title, i === 0)).join("")}
+      </div>
+    </div>
+    <div class="dl-links" data-dl-links>
+      ${downloadLinkHtml(first.qualities[0].urls)}
+    </div>
+  </div>`;
+}
+
+function bindDownloads(downloadUrl) {
+  const picker = app.querySelector("[data-dl-picker]");
+  if (!picker) return;
+
+  const formats = normalizeDownloads(downloadUrl);
+  if (!formats.length) return;
+
+  const groups = downloadGroups(formats);
+  const groupWrap = picker.querySelector("[data-dl-groups]");
+  const formatWrap = picker.querySelector("[data-dl-formats]");
+  const qualityWrap = picker.querySelector("[data-dl-qualities]");
+  const linksWrap = picker.querySelector("[data-dl-links]");
+  const noteEl = picker.querySelector("[data-dl-note]");
+  let groupIndex = 0;
+  let formatList = [];
+  let formatIndex = 0;
+  let qualityIndex = 0;
+
+  function paintFormats() {
+    formatList = groups.length
+      ? formats.filter((format) => format.group === groups[groupIndex])
+      : formats;
+    formatIndex = 0;
+    qualityIndex = 0;
+    formatWrap.innerHTML = formatList
+      .map((format, i) => pickChip("format-index", i, format.label, i === 0))
+      .join("");
+    paintQuality();
+  }
+
+  function paintQuality() {
+    const format = formatList[formatIndex];
+    qualityIndex = Math.min(qualityIndex, format.qualities.length - 1);
+    qualityWrap.innerHTML = format.qualities
+      .map((quality, i) => pickChip("quality-index", i, quality.title, i === qualityIndex))
+      .join("");
+    linksWrap.innerHTML = downloadLinkHtml(format.qualities[qualityIndex].urls);
+    if (noteEl) {
+      noteEl.textContent = format.note || "";
+      noteEl.hidden = !format.note;
+    }
+  }
+
+  picker.addEventListener("click", (event) => {
+    const target = event.target.closest("button");
+    if (!target) return;
+    const data = target.dataset;
+    if (data.dlGroup !== undefined) {
+      groupIndex = Number(data.dlGroup);
+      groupWrap.querySelectorAll("button").forEach((btn, i) => {
+        btn.classList.toggle("active", i === groupIndex);
+        btn.setAttribute("aria-pressed", String(i === groupIndex));
+      });
+      paintFormats();
+    } else if (data.formatIndex !== undefined) {
+      formatIndex = Number(data.formatIndex);
+      qualityIndex = 0;
+      formatWrap.querySelectorAll("button").forEach((btn, i) => {
+        btn.classList.toggle("active", i === formatIndex);
+        btn.setAttribute("aria-pressed", String(i === formatIndex));
+      });
+      paintQuality();
+    } else if (data.qualityIndex !== undefined) {
+      qualityIndex = Number(data.qualityIndex);
+      qualityWrap.querySelectorAll("button").forEach((btn, i) => {
+        btn.classList.toggle("active", i === qualityIndex);
+        btn.setAttribute("aria-pressed", String(i === qualityIndex));
+      });
+      linksWrap.innerHTML = downloadLinkHtml(formatList[formatIndex].qualities[qualityIndex].urls);
+    }
+  });
+
+  paintFormats();
 }
 
 function genreChips(genres) {
@@ -606,9 +794,19 @@ async function renderAnime(token, animeId) {
 
     ${
       episodes.length
-        ? `<section class="panel">
-            <h2>Daftar Episode</h2>
-            <div class="ep-tools"><input id="ep-filter" type="search" placeholder="Cari nomor episode..." autocomplete="off"></div>
+        ? `<section class="panel ep-panel">
+            <h2>Daftar Episode <span class="count-pill" id="ep-count" aria-live="polite">${episodes.length}</span></h2>
+            <div class="ep-tools">
+              <label class="search-box">
+                ${uiIcon("search")}
+                <input id="ep-filter" type="search" placeholder="Cari episode..." autocomplete="off" />
+              </label>
+              ${
+                episodes.length > 1
+                  ? `<button class="sort-btn" id="ep-sort" type="button" aria-label="Urutkan episode dari terlama">${uiIcon("sort")}<span>Terbaru</span></button>`
+                  : ""
+              }
+            </div>
             <div class="ep-list" id="ep-list"></div>
           </section>`
         : ""
@@ -634,24 +832,42 @@ async function renderAnime(token, animeId) {
   if (episodes.length) {
     const listEl = document.getElementById("ep-list");
     const filterEl = document.getElementById("ep-filter");
+    const sortEl = document.getElementById("ep-sort");
+    const countEl = document.getElementById("ep-count");
+    let reversed = false;
 
-    function paintEpisodes(keyword = "") {
-      const q = keyword.trim().toLowerCase();
+    function paintEpisodes() {
+      const q = filterEl.value.trim().toLowerCase();
       const filtered = q
-        ? episodes.filter((ep) => String(ep.title).toLowerCase().includes(q))
+        ? episodes.filter((ep) => String(ep.title ?? "").toLowerCase().includes(q))
         : episodes;
-      listEl.innerHTML = filtered.length
-        ? filtered
-            .map(
-              (ep) =>
-                `<a class="ep-chip" href="#/episode/${encodeURIComponent(ep.episodeId)}" title="${esc(ep.title)}">Eps ${esc(ep.title)}</a>`
-            )
+      const ordered = reversed ? [...filtered].reverse() : filtered;
+      listEl.innerHTML = ordered.length
+        ? ordered
+            .map((ep) => {
+              const num = episodeNumber(ep.title);
+              return `<a class="ep-chip" href="#/episode/${encodeURIComponent(ep.episodeId)}" title="Eps ${esc(num)}" aria-label="Episode ${esc(num)}"><span class="ep-chip-k">EPS</span><span class="ep-chip-n">${esc(num)}</span></a>`;
+            })
             .join("")
-        : `<p style="margin:0;color:var(--muted);grid-column:1/-1">Episode tidak ditemukan.</p>`;
+        : `<p class="empty-note">Episode tidak ditemukan. Coba angka lain.</p>`;
+      if (countEl) {
+        countEl.textContent = q ? `${filtered.length}/${episodes.length}` : String(episodes.length);
+      }
+      if (sortEl) {
+        sortEl.querySelector("span").textContent = reversed ? "Terlama" : "Terbaru";
+        sortEl.setAttribute(
+          "aria-label",
+          reversed ? "Urutkan episode dari terbaru" : "Urutkan episode dari terlama"
+        );
+      }
     }
 
+    filterEl.addEventListener("input", paintEpisodes);
+    sortEl?.addEventListener("click", () => {
+      reversed = !reversed;
+      paintEpisodes();
+    });
     paintEpisodes();
-    filterEl.addEventListener("input", () => paintEpisodes(filterEl.value));
   }
 }
 
@@ -754,9 +970,12 @@ async function renderEpisode(token, episodeId) {
   const data = await api(`/episode/${encodeURIComponent(episodeId)}`);
   if (token !== renderToken) return;
 
-  const qualities = (data.server?.qualities || []).filter(
-    (quality) => (quality.serverList || []).length > 0
-  );
+  const qualities = (data.server?.qualities || [])
+    .map((quality) => ({
+      ...quality,
+      serverList: (quality.serverList || []).filter((server) => server?.serverId),
+    }))
+    .filter((quality) => quality.serverList.length > 0);
   const allServers = qualities.flatMap((quality) => quality.serverList || []);
   const synopsis = (data.synopsis?.paragraphs || []).join("\n").trim();
 
@@ -765,6 +984,12 @@ async function renderEpisode(token, episodeId) {
   if (token !== renderToken) return;
   const initialUrl = picked?.url || "";
   const activeServerId = picked?.serverId || "";
+  const initialQualityIndex = Math.max(
+    0,
+    qualities.findIndex((quality) =>
+      (quality.serverList || []).some((server) => server.serverId === activeServerId)
+    )
+  );
 
   let animeData = null;
   if (data.animeId) {
@@ -813,23 +1038,30 @@ async function renderEpisode(token, episodeId) {
 
           ${
             qualities.length
-              ? `<div>
-                  <h2 style="margin:14px 0 12px;font-size:15px">Pilih Server / Kualitas</h2>
-                  ${qualities
-                    .map(
-                      (quality) => `<div class="server-group">
-                        <h3>${esc(quality.title)}</h3>
-                        <div class="server-btns">
-                          ${quality.serverList
-                            .map(
-                              (server) =>
-                                `<button class="server-btn ${server.serverId === activeServerId ? "active" : ""}" type="button" data-server-id="${esc(server.serverId)}">${esc(server.title)}</button>`
-                            )
-                            .join("")}
-                        </div>
-                      </div>`
-                    )
-                    .join("")}
+              ? `<div class="source-picker" id="source-picker">
+                  <div class="picker-row">
+                    <span class="picker-label">Resolusi</span>
+                    <div class="picker-chips" role="group" aria-label="Pilih resolusi">
+                      ${qualities
+                        .map(
+                          (quality, index) =>
+                            `<button class="pick-chip quality-chip ${index === initialQualityIndex ? "active" : ""}" type="button" data-quality-index="${index}" aria-pressed="${index === initialQualityIndex}">${esc(qualityName(quality.title))}</button>`
+                        )
+                        .join("")}
+                    </div>
+                  </div>
+                  <div class="picker-row">
+                    <span class="picker-label">Server</span>
+                    <div class="picker-chips" id="server-chips" role="group" aria-label="Pilih server">
+                      ${(qualities[initialQualityIndex]?.serverList || [])
+                        .map(
+                          (server) =>
+                            `<button class="pick-chip server-chip ${server.serverId === activeServerId ? "active" : ""}" type="button" data-server-id="${esc(server.serverId)}" aria-pressed="${server.serverId === activeServerId}">${esc(server.title || "Server")}</button>`
+                        )
+                        .join("")}
+                    </div>
+                  </div>
+                  <p class="picker-note">Ganti server bila video tidak berputar.</p>
                 </div>`
               : ""
           }
@@ -852,13 +1084,25 @@ async function renderEpisode(token, episodeId) {
         <div class="ep-nav">
           ${
             data.hasPrevEpisode && data.prevEpisode
-              ? `<a href="#/episode/${encodeURIComponent(data.prevEpisode.episodeId)}">← ${esc(data.prevEpisode.title || "Episode Sebelumnya")}</a>`
-              : `<a class="disabled" href="#">← Episode Sebelumnya</a>`
+              ? `<a href="#/episode/${encodeURIComponent(data.prevEpisode.episodeId)}">
+                  <span class="ep-nav-dir">${uiIcon("chevronLeft")} Sebelumnya</span>
+                  <strong>${esc(navEpisodeLabel(data.prevEpisode, "Episode Sebelumnya"))}</strong>
+                </a>`
+              : `<a class="disabled" href="#">
+                  <span class="ep-nav-dir">${uiIcon("chevronLeft")} Sebelumnya</span>
+                  <strong>Episode Sebelumnya</strong>
+                </a>`
           }
           ${
             data.hasNextEpisode && data.nextEpisode
-              ? `<a href="#/episode/${encodeURIComponent(data.nextEpisode.episodeId)}">${esc(data.nextEpisode.title || "Episode Berikutnya")} →</a>`
-              : `<a class="disabled" href="#">Episode Berikutnya →</a>`
+              ? `<a href="#/episode/${encodeURIComponent(data.nextEpisode.episodeId)}">
+                  <span class="ep-nav-dir">Berikutnya ${uiIcon("chevronRight")}</span>
+                  <strong>${esc(navEpisodeLabel(data.nextEpisode, "Episode Berikutnya"))}</strong>
+                </a>`
+              : `<a class="disabled" href="#">
+                  <span class="ep-nav-dir">Berikutnya ${uiIcon("chevronRight")}</span>
+                  <strong>Episode Berikutnya</strong>
+                </a>`
           }
         </div>
       </div>
@@ -884,14 +1128,21 @@ async function renderEpisode(token, episodeId) {
         }
         ${
           allEpisodes.length
-            ? `<div class="side-panel">
+            ? `<div class="side-panel side-ep-panel">
                 <div class="side-head">Daftar Episode <span>${allEpisodes.length}</span></div>
-                <div class="side-ep-list">
+                <div class="side-ep-tools">
+                  <label class="search-box">
+                    ${uiIcon("search")}
+                    <input id="side-ep-filter" type="search" placeholder="Cari episode..." aria-label="Cari episode" autocomplete="off" />
+                  </label>
+                </div>
+                <div class="side-ep-list" id="side-ep-list">
                   ${allEpisodes
-                    .map(
-                      (ep) =>
-                        `<a class="side-ep-link ${ep.episodeId === episodeId ? "current" : ""}" href="#/episode/${encodeURIComponent(ep.episodeId)}">Eps ${esc(ep.title)}</a>`
-                    )
+                    .map((ep) => {
+                      const current = ep.episodeId === episodeId;
+                      const num = episodeNumber(ep.title);
+                      return `<a class="side-ep-link ${current ? "current" : ""}" ${current ? 'aria-current="page"' : ""} href="#/episode/${encodeURIComponent(ep.episodeId)}" title="Eps ${esc(num)}">${esc(num)}</a>`;
+                    })
                     .join("")}
                 </div>
               </div>`
@@ -909,36 +1160,135 @@ async function renderEpisode(token, episodeId) {
     });
   }
 
-  const servers = Array.from(document.querySelectorAll(".server-btn"));
-  servers.forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      if (btn.classList.contains("active")) return;
-      servers.forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      btn.disabled = true;
+  const picker = document.getElementById("source-picker");
+  if (picker) {
+    const qualityBtns = Array.from(picker.querySelectorAll(".quality-chip"));
+    const serverWrap = document.getElementById("server-chips");
+    let activeQuality = initialQualityIndex;
+    let selectedServer = activeServerId;
+    let loadSeq = 0;
+
+    const markActiveServer = () => {
+      serverWrap.querySelectorAll(".server-chip").forEach((btn) => {
+        const isActive = btn.dataset.serverId === selectedServer;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-pressed", String(isActive));
+      });
+    };
+
+    const renderServers = () => {
+      const quality = qualities[activeQuality];
+      serverWrap.innerHTML = (quality?.serverList || [])
+        .map(
+          (server) =>
+            `<button class="pick-chip server-chip ${server.serverId === selectedServer ? "active" : ""}" type="button" data-server-id="${esc(server.serverId)}" aria-pressed="${server.serverId === selectedServer}">${esc(server.title || "Server")}</button>`
+        )
+        .join("");
+    };
+
+    const loadServer = async (btn) => {
+      if (!btn || btn.disabled || btn.classList.contains("active")) return;
+      const seq = ++loadSeq;
+      const serverId = btn.dataset.serverId;
       const original = btn.textContent;
+      serverWrap.querySelectorAll(".server-chip").forEach((b) => {
+        b.disabled = true;
+        b.classList.remove("active");
+        b.setAttribute("aria-pressed", "false");
+      });
       btn.textContent = "Memuat...";
       try {
-        const server = await api(`/server/${encodeURIComponent(btn.dataset.serverId)}`);
-        if (token !== renderToken) return;
+        const server = await api(`/server/${encodeURIComponent(serverId)}`);
+        if (token !== renderToken || seq !== loadSeq) return;
         const url = safeUrl(server.url || server.serverUrl);
-        if (!url) throw new Error("URL server kosong.");
+        if (!url) throw new Error("Link streaming tidak tersedia.");
+        if (isBadEmbedUrl(url)) throw new Error("Server ini tidak tersedia. Coba server lain.");
+        selectedServer = serverId;
+        markActiveServer();
         setPlayerSource(url);
       } catch (err) {
+        if (token !== renderToken || seq !== loadSeq) return;
+        markActiveServer();
         toast(err.message || "Gagal memuat server.");
-        btn.classList.remove("active");
       } finally {
-        btn.disabled = false;
-        btn.textContent = original;
+        if (token === renderToken && seq === loadSeq) {
+          serverWrap.querySelectorAll(".server-chip").forEach((b) => {
+            b.disabled = false;
+          });
+          btn.textContent = original;
+        }
+      }
+    };
+
+    picker.addEventListener("click", (event) => {
+      const target = event.target.closest("button");
+      if (!target) return;
+      if (target.classList.contains("quality-chip")) {
+        const next = Number(target.dataset.qualityIndex);
+        if (next === activeQuality) return;
+        loadSeq++;
+        activeQuality = next;
+        selectedServer = "";
+        qualityBtns.forEach((btn, i) => {
+          btn.classList.toggle("active", i === activeQuality);
+          btn.setAttribute("aria-pressed", String(i === activeQuality));
+        });
+        renderServers();
+        const list = qualities[activeQuality]?.serverList || [];
+        const best = [...list].sort((a, b) => serverPriority(b) - serverPriority(a))[0];
+        const bestBtn = Array.from(serverWrap.children).find(
+          (btn) => btn.dataset.serverId === best?.serverId
+        );
+        if (bestBtn) loadServer(bestBtn);
+      } else if (target.classList.contains("server-chip")) {
+        loadServer(target);
       }
     });
-  });
+  }
 
-  // Muat player utama, atau fallback ke server pertama bila kosong.
+  const sideList = document.getElementById("side-ep-list");
+  const sideFilter = document.getElementById("side-ep-filter");
+  if (sideList) {
+    const paintSideEpisodes = () => {
+      const q = sideFilter ? sideFilter.value.trim().toLowerCase() : "";
+      const filtered = q
+        ? allEpisodes.filter((ep) => String(ep.title ?? "").toLowerCase().includes(q))
+        : allEpisodes;
+      sideList.innerHTML = filtered.length
+        ? filtered
+            .map((ep) => {
+              const current = ep.episodeId === episodeId;
+              const num = episodeNumber(ep.title);
+              return `<a class="side-ep-link ${current ? "current" : ""}" ${current ? 'aria-current="page"' : ""} href="#/episode/${encodeURIComponent(ep.episodeId)}" title="Eps ${esc(num)}">${esc(num)}</a>`;
+            })
+            .join("")
+        : `<p class="empty-note">Episode tidak ditemukan.</p>`;
+      const currentEl = sideList.querySelector(".side-ep-link.current");
+      if (currentEl && !q) {
+        const style = getComputedStyle(sideList);
+        const gap = parseFloat(style.rowGap) || 0;
+        const padTop = parseFloat(style.paddingTop) || 0;
+        const step = currentEl.offsetHeight + gap;
+        sideList.scrollTop = Math.max(0, currentEl.offsetTop - padTop - step);
+      }
+    };
+    sideFilter?.addEventListener("input", paintSideEpisodes);
+    paintSideEpisodes();
+  }
+
+  bindDownloads(data.downloadUrl);
+
+  // Muat player utama, atau fallback ke server terbaik pada resolusi awal.
   if (initialUrl) {
     setPlayerSource(initialUrl);
-  } else if (servers.length) {
-    servers[0].click();
+  } else if (picker) {
+    const list = qualities[initialQualityIndex]?.serverList || [];
+    const best = [...list].sort((a, b) => serverPriority(b) - serverPriority(a))[0];
+    const serverWrap = document.getElementById("server-chips");
+    const bestBtn = serverWrap
+      ? Array.from(serverWrap.children).find((btn) => btn.dataset.serverId === best?.serverId)
+      : null;
+    if (bestBtn) bestBtn.click();
   }
 }
 
@@ -947,6 +1297,11 @@ async function renderBatch(token, batchId) {
 
   const data = await api(`/batch/${encodeURIComponent(batchId)}`);
   if (token !== renderToken) return;
+
+  const batchSynopsis =
+    typeof data.synopsis === "string"
+      ? data.synopsis.trim()
+      : (data.synopsis?.paragraphs || []).join("\n").trim();
 
   app.innerHTML = `
     <div class="crumbs">
@@ -970,7 +1325,7 @@ async function renderBatch(token, batchId) {
           ${data.type ? `<span class="pill">${esc(data.type)}</span>` : ""}
           ${data.score ? `<span class="pill">★ ${esc(scoreValue(data.score))}</span>` : ""}
         </div>` : ""}
-        ${data.synopsis ? `<div class="synopsis">${esc(data.synopsis).split("\n").filter(Boolean).map((p) => `<p>${p}</p>`).join("")}</div>` : ""}
+        ${batchSynopsis ? `<div class="synopsis">${batchSynopsis.split("\n").filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join("")}</div>` : ""}
         ${genreChips(data.genreList)}
       </div>
     </section>
@@ -980,6 +1335,7 @@ async function renderBatch(token, batchId) {
       ${downloadsHtml(data.downloadUrl)}
     </section>
   `;
+  bindDownloads(data.downloadUrl);
 }
 
 function renderNotFound() {
