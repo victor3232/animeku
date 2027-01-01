@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Animeku — Nonton Streaming Anime Sub Indo</title>
+    <meta
+      name="description"
+      content="Nonton streaming anime subtitle Indonesia gratis. Update terbaru, jadwal rilis, movie, pencarian, dan link download."
+    />
+    <meta name="theme-color" content="#121118" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ffb800'/%3E%3Cpath d='M25 18l22 14-22 14z' fill='%2316151d'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/assets/style.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="mainheader">
+        <div class="container mainheader-inner">
+          <a class="brand" href="#/" aria-label="Animeku Beranda">
+            <span class="brand-mark">▶</span>
+            <span class="brand-text">
+              <strong>Anime<span>ku</span></strong>
+              <small>Streaming Anime Sub Indo</small>
+            </span>
+          </a>
+
+          <form id="search-form" class="search-form" role="search">
+            <input
+              id="search-input"
+              type="search"
+              placeholder="Cari anime, mis. One Piece..."
+              autocomplete="off"
+              aria-label="Cari anime"
+              required
+            />
+            <button type="submit" aria-label="Cari">Cari</button>
+          </form>
+
+          <div class="header-actions">
+            <a class="header-pill" href="#/schedule">Jadwal</a>
+          </div>
+        </div>
+      </div>
+
+      <nav class="navbar" aria-label="Navigasi utama">
+        <div class="container navbar-inner">
+          <a href="#/">Home</a>
+          <a href="#/?tab=ongoing">Ongoing</a>
+          <a href="#/?tab=completed">Completed</a>
+          <a href="#/?tab=movie">Movie</a>
+          <a href="#/schedule">Jadwal Rilis</a>
+          <a href="#/genre/action">Action</a>
+          <a href="#/genre/romance">Romance</a>
+          <a href="#/genre/fantasy">Fantasy</a>
+        </div>
+      </nav>
+    </header>
+
+    <main id="app" class="container">
+      <div class="loading"><span class="spinner"></span> Memuat...</div>
+    </main>
+
+    <footer class="footer">
+      <div class="container footer-inner">
+        <div class="footer-brand"><span class="brand-mark">▶</span> Anime<span>ku</span></div>
+      </div>
+    </footer>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="/assets/app.js"></script>
+  </body>
+</html>
