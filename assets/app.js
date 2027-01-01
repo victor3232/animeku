@@ -2,7 +2,12 @@ const app = document.getElementById("app");
 const toastEl = document.getElementById("toast");
 const searchForm = document.getElementById("search-form");
 const searchInput = document.getElementById("search-input");
-const searchGenre = document.getElementById("search-genre");
+const menuToggle = document.getElementById("menu-toggle");
+const genreDrawer = document.getElementById("genre-drawer");
+const genreOverlay = document.getElementById("genre-overlay");
+const genreClose = document.getElementById("genre-close");
+const genreSearchInput = document.getElementById("genre-search-input");
+const genreList = document.getElementById("genre-list");
 
 let renderToken = 0;
 let toastTimer = null;
@@ -477,11 +482,11 @@ function fetchGenres() {
   return genresPromise;
 }
 
-function fillGenreOptions(select, genres, allLabel = "Semua Genre") {
+function fillGenreOptions(select, genres) {
   if (!select) return;
   const current = select.value;
   select.innerHTML =
-    `<option value="">${esc(allLabel)}</option>` +
+    `<option value="">Semua Genre</option>` +
     (genres || [])
       .map((genre) => `<option value="${esc(genre.genreId)}">${esc(genre.title)}</option>`)
       .join("");
@@ -490,28 +495,91 @@ function fillGenreOptions(select, genres, allLabel = "Semua Genre") {
   }
 }
 
-function syncHeaderGenre() {
-  if (!searchGenre) return;
+let genresCache = [];
+
+function activeGenreId() {
   const raw = (location.hash || "#/").slice(1);
   const [pathPart, queryPart = ""] = raw.split("?");
-  const params = new URLSearchParams(queryPart);
-  let value = "";
   if (pathPart.startsWith("/genre/")) {
-    value = decodeURIComponent(pathPart.slice("/genre/".length));
-  } else if (pathPart === "/search") {
-    value = params.get("genre") || "";
+    try {
+      return decodeURIComponent(pathPart.slice("/genre/".length));
+    } catch {
+      return "";
+    }
   }
-  searchGenre.value = value;
-  if (searchGenre.value !== value) searchGenre.value = "";
+  if (pathPart === "/search") return new URLSearchParams(queryPart).get("genre") || "";
+  return "";
 }
 
-async function initGenreFilter() {
+function renderGenreList(filter = "") {
+  if (!genreList) return;
+  const query = filter.trim().toLowerCase();
+  const active = activeGenreId();
+  const items = genresCache.filter(
+    (genre) => !query || String(genre.title || "").toLowerCase().includes(query)
+  );
+
+  const allLink = query
+    ? ""
+    : `<a class="genre-link all ${active ? "" : "active"}" href="#/" data-genre="">
+        <span>Semua Genre</span>${uiIcon("chevronRight")}
+      </a>`;
+
+  genreList.innerHTML =
+    allLink +
+    items
+      .map(
+        (genre) => `<a class="genre-link ${genre.genreId === active ? "active" : ""}" href="#/genre/${encodeURIComponent(genre.genreId)}" data-genre="${esc(genre.genreId)}">
+          <span>${esc(genre.title)}</span>${uiIcon("chevronRight")}
+        </a>`
+      )
+      .join("") +
+    (items.length
+      ? ""
+      : `<p class="genre-empty">Genre “${esc(filter.trim())}” tidak ditemukan.</p>`);
+}
+
+function syncGenreDrawerActive() {
+  if (!genreList) return;
+  const active = activeGenreId();
+  genreList.querySelectorAll(".genre-link").forEach((link) => {
+    link.classList.toggle("active", (link.dataset.genre || "") === active);
+  });
+}
+
+function openGenreDrawer() {
+  if (!genreDrawer) return;
+  if (genreSearchInput?.value) {
+    genreSearchInput.value = "";
+    renderGenreList();
+  }
+  genreDrawer.classList.add("open");
+  genreDrawer.setAttribute("aria-hidden", "false");
+  genreOverlay.hidden = false;
+  menuToggle?.setAttribute("aria-expanded", "true");
+  document.body.classList.add("drawer-open");
+  genreClose?.focus();
+}
+
+function closeGenreDrawer(restoreFocus = false) {
+  if (!genreDrawer) return;
+  genreDrawer.classList.remove("open");
+  genreDrawer.setAttribute("aria-hidden", "true");
+  genreOverlay.hidden = true;
+  menuToggle?.setAttribute("aria-expanded", "false");
+  document.body.classList.remove("drawer-open");
+  if (restoreFocus) menuToggle?.focus();
+}
+
+async function initGenreDrawer() {
+  if (!genreList) return;
+  genreList.innerHTML = `<div class="loading"><span class="spinner"></span> Memuat genre...</div>`;
   try {
-    const genres = await fetchGenres();
-    fillGenreOptions(searchGenre, genres, "Semua");
-    syncHeaderGenre();
+    genresCache = await fetchGenres();
+    renderGenreList();
+    syncGenreDrawerActive();
   } catch {
-    // biarkan pilihan default "Semua"
+    genreList.innerHTML = `<p class="genre-empty">Gagal memuat daftar genre. Coba muat ulang halaman.</p>`;
   }
 }
 
@@ -647,8 +715,11 @@ async function renderHome(token, params) {
   const genres = genreResult.status === "fulfilled" ? genreResult.value || [] : [];
 
   fillGenreOptions(document.getElementById("filter-genre"), genres);
-  fillGenreOptions(searchGenre, genres, "Semua");
-  syncHeaderGenre();
+  if (!genresCache.length && genres.length) {
+    genresCache = genres;
+    renderGenreList(genreSearchInput?.value || "");
+    syncGenreDrawerActive();
+  }
 
   const box = document.getElementById("home-content");
   if (!box) return;
@@ -783,7 +854,6 @@ async function renderSearch(token, params) {
     list = list.filter((item) =>
       (item.genreList || []).some((genre) => genre.genreId === genreId)
     );
-    syncHeaderGenre();
   }
 
   const heading = genreTitle
@@ -1454,7 +1524,7 @@ async function handleRoute() {
   document.querySelector(".header-pill")?.classList.toggle("active", currentHash === "#/schedule");
 
   searchInput.value = route.path === "/search" ? route.params.get("q") || "" : "";
-  syncHeaderGenre();
+  syncGenreDrawerActive();
   window.scrollTo(0, 0);
 
   try {
@@ -1485,28 +1555,37 @@ async function handleRoute() {
 searchForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const query = searchInput.value.trim();
-  const genre = searchGenre?.value || "";
-  if (!query && !genre) {
+  if (!query) {
     searchInput.focus();
     return;
   }
-  if (query) {
-    location.hash = `#/search?q=${encodeURIComponent(query)}${genre ? `&genre=${encodeURIComponent(genre)}` : ""}`;
+  location.hash = `#/search?q=${encodeURIComponent(query)}`;
+});
+
+menuToggle?.addEventListener("click", () => {
+  if (genreDrawer?.classList.contains("open")) {
+    closeGenreDrawer(true);
   } else {
-    location.hash = `#/genre/${encodeURIComponent(genre)}`;
+    openGenreDrawer();
   }
 });
 
-searchGenre?.addEventListener("change", () => {
-  if (searchInput.value.trim()) return;
-  if (searchGenre.value) {
-    location.hash = `#/genre/${encodeURIComponent(searchGenre.value)}`;
-  } else if ((location.hash || "").startsWith("#/genre/")) {
-    location.hash = "#/";
+genreClose?.addEventListener("click", () => closeGenreDrawer(true));
+genreOverlay?.addEventListener("click", () => closeGenreDrawer(false));
+
+genreList?.addEventListener("click", (event) => {
+  if (event.target.closest("a.genre-link")) closeGenreDrawer(false);
+});
+
+genreSearchInput?.addEventListener("input", () => renderGenreList(genreSearchInput.value));
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && genreDrawer?.classList.contains("open")) {
+    closeGenreDrawer(true);
   }
 });
 
 window.addEventListener("hashchange", handleRoute);
 window.addEventListener("DOMContentLoaded", handleRoute);
-initGenreFilter();
+initGenreDrawer();
 handleRoute();
