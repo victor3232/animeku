@@ -5,6 +5,14 @@ const UPSTREAM_BASE = Buffer.from("aHR0cHM6Ly92MTguYW5pbWFzdS5kb2c=", "base64").
   "utf8"
 );
 
+const FALLBACK_BASE = Buffer.from(
+  "aHR0cHM6Ly93d3cuc2Fua2F2b2xsZXJlaS53ZWIuaWQvYW5pbWUvc2FtZWhhZGFrdQ==",
+  "base64"
+).toString("utf8");
+const FALLBACK_SOURCE_KEY = Buffer.from("c2FtZWhhZGFrdVVybA==", "base64").toString(
+  "utf8"
+);
+
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
@@ -29,7 +37,7 @@ async function fetchHtml(pathname, options = {}) {
   const promise = (async () => {
     const target = `${UPSTREAM_BASE}${pathname}`;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 20000);
+    const timer = setTimeout(() => controller.abort(), 10000);
     let response;
     try {
       response = await fetch(target, {
@@ -60,6 +68,69 @@ async function fetchHtml(pathname, options = {}) {
     htmlCache.delete(key);
     throw err;
   }
+}
+
+function scrubFallback(node, seen = new Set()) {
+  if (!node || typeof node !== "object" || seen.has(node)) return;
+  seen.add(node);
+  if (Array.isArray(node)) {
+    node.forEach((item) => scrubFallback(item, seen));
+    return;
+  }
+  delete node.creator;
+  delete node[FALLBACK_SOURCE_KEY];
+  delete node.href;
+  Object.keys(node).forEach((key) => scrubFallback(node[key], seen));
+}
+
+async function fetchFallbackData(pathname, params) {
+  const search = new URLSearchParams();
+  if (params) {
+    for (const [key, value] of params) {
+      if (key !== "path" && value !== "") search.append(key, value);
+    }
+  }
+  const qs = search.toString();
+  const target = `${FALLBACK_BASE}${pathname}${qs ? `?${qs}` : ""}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  let response;
+  try {
+    response = await fetch(target, {
+      headers: {
+        "user-agent": "Mozilla/5.0 (compatible; Animekuy/1.0)",
+        accept: "application/json",
+      },
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!response.ok) {
+    const error = new Error(`Halaman sumber merespons HTTP ${response.status}.`);
+    error.statusCode = response.status;
+    throw error;
+  }
+
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    const error = new Error("Respon sumber cadangan tidak valid.");
+    error.statusCode = 502;
+    throw error;
+  }
+
+  if (!payload || payload.status === "error" || payload.data === undefined || payload.data === null) {
+    const error = new Error("Data cadangan tidak ditemukan.");
+    error.statusCode = payload && payload.status === "error" ? 404 : 502;
+    throw error;
+  }
+
+  scrubFallback(payload);
+  return payload.data;
 }
 
 /* ---------- HTML helpers ---------- */
@@ -910,17 +981,26 @@ async function routeBatch(batchId) {
 }
 
 async function routeServer(serverId) {
-  let payload;
+  let payload = null;
   try {
     const decoded = Buffer.from(serverId, "base64url").toString("utf8");
     payload = JSON.parse(decoded);
   } catch {
-    const err = new Error("Server tidak ditemukan.");
-    err.statusCode = 404;
-    throw err;
+    payload = null;
   }
-  const episodeId = String(payload?.e || "");
-  const index = Number(payload?.i);
+
+  const looksLikePrimaryId =
+    payload &&
+    typeof payload === "object" &&
+    typeof payload.e === "string" &&
+    Number.isInteger(Number(payload.i));
+
+  if (!looksLikePrimaryId) {
+    return fetchFallbackData(`/server/${encodeURIComponent(serverId)}`);
+  }
+
+  const episodeId = String(payload.e || "");
+  const index = Number(payload.i);
   if (!episodeId || /[\/\\]|\.\./.test(episodeId) || !Number.isInteger(index) || index < 0) {
     const err = new Error("Server tidak ditemukan.");
     err.statusCode = 404;
@@ -935,6 +1015,57 @@ async function routeServer(serverId) {
     throw err;
   }
   return { url: mirror.streamUrl };
+}
+
+async function routePrimary(parts, params) {
+  if (parts.length === 1 && parts[0] === "home") return routeHome();
+  if (parts.length === 1 && parts[0] === "recent") return routeRecent();
+  if (parts.length === 1 && parts[0] === "ongoing") return routeOngoing();
+  if (parts.length === 1 && parts[0] === "completed") return routeCompleted();
+  if (parts.length === 1 && parts[0] === "movies") return routeMovies();
+  if (parts.length === 1 && parts[0] === "schedule") return routeSchedule();
+  if (parts.length === 1 && parts[0] === "genres") return routeGenres();
+  if (parts.length === 2 && parts[0] === "genres") return routeGenre(parts[1]);
+  if (parts.length === 1 && parts[0] === "search") return routeSearch(params.get("q") || "");
+  if (parts.length === 2 && parts[0] === "anime") return routeAnime(parts[1]);
+  if (parts.length === 2 && parts[0] === "episode") return routeEpisode(parts[1]);
+  if (parts.length === 2 && parts[0] === "batch") return routeBatch(parts[1]);
+  return null;
+}
+
+function shouldUseFallback(parts, data, params) {
+  if (!data || typeof data !== "object") return true;
+  const first = parts[0];
+
+  if (first === "home") {
+    const groups = [data.recent, data.top10, data.movie];
+    return !groups.some((group) => (group?.animeList || []).length > 0);
+  }
+  if (first === "schedule") {
+    return !(data.days || []).some((day) => (day.animeList || []).length > 0);
+  }
+  if (first === "genres") {
+    if (parts.length === 1) return !(data.genreList || []).length;
+    return !(data.animeList || []).length;
+  }
+  if (["recent", "ongoing", "completed", "movies"].includes(first)) {
+    return !(data.animeList || []).length;
+  }
+  if (first === "search") {
+    if (!String(params.get("q") || "").trim()) return false;
+    return !(data.animeList || []).length;
+  }
+  if (first === "anime") return !data.title;
+  if (first === "episode") {
+    const hasServer = (data.server?.qualities || []).some(
+      (quality) => (quality.serverList || []).length > 0
+    );
+    return !data.title || !hasServer;
+  }
+  if (first === "batch") {
+    return !(data.downloadUrl?.formats || []).length;
+  }
+  return false;
 }
 
 /* ---------- Entrypoint ---------- */
@@ -962,34 +1093,46 @@ export default async function handler(req, res) {
     params.delete("path");
 
     let data;
-    if (parts.length === 1 && parts[0] === "home") {
-      data = await routeHome();
-    } else if (parts.length === 1 && parts[0] === "recent") {
-      data = await routeRecent();
-    } else if (parts.length === 1 && parts[0] === "ongoing") {
-      data = await routeOngoing();
-    } else if (parts.length === 1 && parts[0] === "completed") {
-      data = await routeCompleted();
-    } else if (parts.length === 1 && parts[0] === "movies") {
-      data = await routeMovies();
-    } else if (parts.length === 1 && parts[0] === "schedule") {
-      data = await routeSchedule();
-    } else if (parts.length === 1 && parts[0] === "genres") {
-      data = await routeGenres();
-    } else if (parts.length === 2 && parts[0] === "genres") {
-      data = await routeGenre(parts[1]);
-    } else if (parts.length === 1 && parts[0] === "search") {
-      data = await routeSearch(params.get("q") || "");
-    } else if (parts.length === 2 && parts[0] === "anime") {
-      data = await routeAnime(parts[1]);
-    } else if (parts.length === 2 && parts[0] === "episode") {
-      data = await routeEpisode(parts[1]);
-    } else if (parts.length === 2 && parts[0] === "batch") {
-      data = await routeBatch(parts[1]);
-    } else if (parts.length === 2 && parts[0] === "server") {
+    if (parts.length === 2 && parts[0] === "server") {
       data = await routeServer(parts[1]);
     } else {
-      return res.status(404).json({ status: "error", message: "Endpoint tidak ditemukan." });
+      const fallbackPath = `/${parts.map(encodeURIComponent).join("/")}`;
+      const isKnownEndpoint = [
+        ["home"],
+        ["recent"],
+        ["ongoing"],
+        ["completed"],
+        ["movies"],
+        ["schedule"],
+        ["genres"],
+        ["genres", parts[1]],
+        ["search"],
+        ["anime", parts[1]],
+        ["episode", parts[1]],
+        ["batch", parts[1]],
+      ].some((pattern) => {
+        if (pattern.length !== parts.length) return false;
+        return pattern.every((value, index) => value === undefined || value === parts[index]);
+      });
+
+      if (!isKnownEndpoint) {
+        return res.status(404).json({ status: "error", message: "Endpoint tidak ditemukan." });
+      }
+
+      try {
+        const primary = await routePrimary(parts, params);
+        if (!shouldUseFallback(parts, primary, params)) {
+          data = primary;
+        } else {
+          try {
+            data = await fetchFallbackData(fallbackPath, params);
+          } catch {
+            data = primary;
+          }
+        }
+      } catch {
+        data = await fetchFallbackData(fallbackPath, params);
+      }
     }
 
     res.setHeader("Content-Type", "application/json; charset=utf-8");

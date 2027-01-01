@@ -1,4 +1,9 @@
 {
   "cleanUrls": true,
-  "regions": ["sin1"]
+  "regions": ["sin1"],
+  "functions": {
+    "api/data.js": {
+      "maxDuration": 30
+    }
+  }
 }
