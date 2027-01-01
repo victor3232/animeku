@@ -835,7 +835,9 @@ async function renderSearch(token, params) {
     return;
   }
 
-  const dataPromise = api("/search", { q: query });
+  const dataPromise = genreId
+    ? api(`/genres/${encodeURIComponent(genreId)}`)
+    : api("/search", { q: query });
   const genresPromise = genreId ? fetchGenres().catch(() => []) : Promise.resolve([]);
 
   app.innerHTML = `
@@ -851,9 +853,8 @@ async function renderSearch(token, params) {
   let genreTitle = "";
   if (genreId) {
     genreTitle = genres.find((genre) => genre.genreId === genreId)?.title || genreId;
-    list = list.filter((item) =>
-      (item.genreList || []).some((genre) => genre.genreId === genreId)
-    );
+    const needle = query.toLowerCase();
+    list = list.filter((item) => String(item.title || "").toLowerCase().includes(needle));
   }
 
   const heading = genreTitle
