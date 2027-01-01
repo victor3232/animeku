@@ -191,7 +191,7 @@ function trendRow(item, index = 0, isMovie = false) {
     : esc(item.releaseDate || item.releasedOn || item.status || "");
   return `<a class="trend-item" href="#/anime/${encodeURIComponent(item.animeId)}">
     ${isMovie ? "" : `<span class="trend-rank">${index + 1}</span>`}
-    ${poster ? `<img class="trend-thumb" loading="lazy" referrerpolicy="no-referrer" src="${poster}" alt="${esc(item.title)}" onerror="this.remove()">` : `<span class="trend-thumb"></span>`}
+    <span class="trend-thumb">${poster ? `<img loading="lazy" referrerpolicy="no-referrer" src="${poster}" alt="" onerror="this.remove()">` : ""}</span>
     <div class="trend-info">
       <div class="trend-title">${esc(item.title)}</div>
       <div class="trend-score">${meta}</div>
@@ -199,29 +199,43 @@ function trendRow(item, index = 0, isMovie = false) {
   </a>`;
 }
 
-function initHero() {
-  const slides = Array.from(document.querySelectorAll(".hero-slide"));
-  const dots = Array.from(document.querySelectorAll(".hero-dot"));
-  if (slides.length <= 1 || dots.length === 0) return;
-
+function initHero(hero) {
+  const slides = [...hero.querySelectorAll(".hero-slide")];
+  const dots = [...hero.querySelectorAll(".hero-dot")];
+  if (slides.length < 2) return;
+  const toggle = hero.querySelector(".hero-toggle");
+  let paused = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let index = 0;
   const show = (next) => {
-    index = next;
-    slides.forEach((slide, i) => slide.classList.toggle("active", i === index));
-    dots.forEach((dot, i) => dot.classList.toggle("active", i === index));
-  };
-  const restart = () => {
-    if (heroTimer) clearInterval(heroTimer);
-    heroTimer = setInterval(() => show((index + 1) % slides.length), 7000);
-  };
-
-  dots.forEach((dot, i) => {
-    dot.addEventListener("click", () => {
-      show(i);
-      restart();
+    index = (next + slides.length) % slides.length;
+    slides.forEach((slide, i) => {
+      slide.inert = i !== index;
+      slide.classList.toggle("active", i === index);
+      dots[i].classList.toggle("active", i === index);
+      dots[i].setAttribute("aria-pressed", String(i === index));
     });
+  };
+  const updateRotation = () => {
+    clearInterval(heroTimer);
+    toggle.innerHTML = uiIcon(paused ? "play" : "pause");
+    toggle.setAttribute("aria-label", paused ? "Putar rekomendasi" : "Jeda rekomendasi");
+    if (paused) return;
+    heroTimer = setInterval(() => {
+      if (document.hidden || app.inert || hero.querySelector(".hero-slide:focus-within")) return;
+      if (matchMedia("(hover: hover)").matches && hero.matches(":hover")) return;
+      show(index + 1);
+    }, 7000);
+  };
+  hero.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button === toggle) paused = !paused;
+    else if (button.hasAttribute("data-slide")) show(Number(button.dataset.slide));
+    else show(index + Number(button.dataset.step));
+    updateRotation();
   });
-  restart();
+  show(0);
+  updateRotation();
 }
 
 function cardGrid(items, options = {}) {
@@ -232,6 +246,9 @@ function cardGrid(items, options = {}) {
 }
 
 const UI_ICONS = {
+  pause: '<path d="M8 5v14M16 5v14" stroke-width="3"/>',
+  filter: '<path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>',
+  list: '<path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   sort: '<path d="M8 4v16m0 0-3-3m3 3 3-3M16 20V4m0 0-3 3m3-3 3 3"/>',
   external: '<path d="M14 4h6v6m0-6-9 9M18 14v5H5V6h5"/>',
@@ -318,10 +335,11 @@ function episodeNumber(title) {
   return String(title ?? "").trim().replace(/^(?:eps?\.?|episode)\s+/i, "");
 }
 
-function navEpisodeLabel(ep, fallback) {
-  const title = String(ep?.title ?? "").trim();
-  if (!title || /^(prev|next|previous|episode)$/i.test(title)) return fallback;
-  if (/^\d+$/.test(title)) return `Episode ${title}`;
+function navEpisodeLabel(ep, episodes) {
+  const match = episodes.find((item) => item.episodeId === ep.episodeId);
+  const title = String(match?.title || ep.title || "").trim();
+  if (!title || /^(prev|next|previous|episode)$/i.test(title)) return "Buka episode";
+  if (/^\d+(?:\.\d+)?$/.test(title)) return `Episode ${title}`;
   return title;
 }
 
@@ -560,16 +578,20 @@ function openGenreDrawer() {
   menuToggle?.setAttribute("aria-expanded", "true");
   document.body.classList.add("drawer-open");
   genreClose?.focus();
+  document.querySelectorAll(".site-header, main, .footer").forEach((el) => { el.inert = true; });
+  genreList.querySelector(".active")?.scrollIntoView({ block: "nearest" });
 }
 
 function closeGenreDrawer(restoreFocus = false) {
-  if (!genreDrawer) return;
+  if (!genreDrawer?.classList.contains("open")) return;
+  document.querySelectorAll(".site-header, main, .footer").forEach((el) => { el.inert = false; });
+  if (restoreFocus) menuToggle?.focus();
+  else if (genreDrawer.contains(document.activeElement)) document.activeElement.blur();
   genreDrawer.classList.remove("open");
   genreDrawer.setAttribute("aria-hidden", "true");
   genreOverlay.hidden = true;
   menuToggle?.setAttribute("aria-expanded", "false");
   document.body.classList.remove("drawer-open");
-  if (restoreFocus) menuToggle?.focus();
 }
 
 async function initGenreDrawer() {
@@ -585,6 +607,15 @@ async function initGenreDrawer() {
 }
 
 /* ---------- Views ---------- */
+
+const compactHome = matchMedia("(max-width: 900px)");
+function placeHomeFilter() {
+  const panel = document.getElementById("home-filter");
+  if (!panel) return;
+  if (compactHome.matches) app.querySelector(".section-bar").after(panel);
+  else app.querySelector(".sidebar").prepend(panel);
+}
+compactHome.addEventListener("change", placeHomeFilter);
 
 async function renderHome(token, params) {
   const tabs = [
@@ -612,7 +643,7 @@ async function renderHome(token, params) {
     schedule: "/schedule",
   };
   const titles = {
-    recent: "Latest Release",
+    recent: "Rilis Terbaru",
     ongoing: "Anime Ongoing",
     completed: "Anime Completed",
     movie: "Anime Movie",
@@ -622,18 +653,17 @@ async function renderHome(token, params) {
   app.innerHTML = `
     <div class="home-layout">
       <div class="home-main">
-        <div class="hero-slider" id="hero-slider">
-          <div class="hero-info">
-            <div class="loading"><span class="spinner"></span> Memuat rekomendasi...</div>
-          </div>
+        <div class="hero-slider" id="hero-slider" role="region" aria-label="Rekomendasi anime" ${activeTab === "schedule" ? "hidden" : ""}>
+          <div class="loading"><span class="spinner"></span> Memuat rekomendasi...</div>
         </div>
         <div class="section-bar">
           <h2>${titles[activeTab]}</h2>
+          <button class="btn filter-toggle" type="button" aria-expanded="false" aria-controls="home-filter">${uiIcon("filter")} Filter</button>
           <div class="section-tabs">
             ${visibleTabs
               .map(
                 ([key, label]) =>
-                  `<a class="section-tab ${key === activeTab ? "active" : ""}" href="#/?tab=${key}">${uiIcon(tabIcons[key])}<span>${label}</span></a>`
+                  `<a class="section-tab ${key === activeTab ? "active" : ""}" ${key === activeTab ? 'aria-current="page"' : ""} href="#/?tab=${key}">${uiIcon(tabIcons[key])}<span>${label}</span></a>`
               )
               .join("")}
           </div>
@@ -642,7 +672,7 @@ async function renderHome(token, params) {
       </div>
 
       <aside class="sidebar">
-        <div class="side-panel">
+        <div class="side-panel" id="home-filter">
           <div class="side-head">Filter Anime</div>
           <form class="filter-form" id="filter-form">
             <select id="filter-genre" aria-label="Genre">
@@ -655,9 +685,9 @@ async function renderHome(token, params) {
               <option value="movie">Movie</option>
               <option value="schedule">Jadwal Rilis</option>
             </select>
-            <input class="full" id="filter-query" type="search" placeholder="Judul anime (opsional)" autocomplete="off" />
+            <input class="full" id="filter-query" type="search" aria-label="Judul anime" placeholder="Judul anime (opsional)" autocomplete="off" />
             <button type="submit">Terapkan Filter</button>
-            <p class="filter-note">Pilih genre/status atau ketik judul lalu tekan Terapkan.</p>
+            <p class="filter-note">Pilih status atau cari berdasarkan judul dan genre.</p>
           </form>
         </div>
 
@@ -679,11 +709,22 @@ async function renderHome(token, params) {
   `;
 
   const filterForm = document.getElementById("filter-form");
+  placeHomeFilter();
+  const toggleFilter = app.querySelector(".filter-toggle");
+  toggleFilter.addEventListener("click", () => {
+    const open = document.getElementById("home-filter").classList.toggle("open");
+    toggleFilter.setAttribute("aria-expanded", String(open));
+  });
   if (filterForm) {
     const statusSel = document.getElementById("filter-status");
     if (statusSel && ["ongoing", "completed", "movie", "schedule"].includes(activeTab)) {
       statusSel.value = activeTab;
     }
+    const syncStatus = () => {
+      statusSel.disabled = Boolean(filterForm.querySelector("#filter-query").value.trim() || filterForm.querySelector("#filter-genre").value);
+      if (statusSel.disabled) statusSel.value = "";
+    };
+    filterForm.addEventListener("input", syncStatus);
     filterForm.addEventListener("submit", (event) => {
       event.preventDefault();
       const query = document.getElementById("filter-query")?.value.trim() || "";
@@ -729,110 +770,96 @@ async function renderHome(token, params) {
     const days = data.days || [];
     if (!days.length) {
       box.innerHTML = `<div class="panel"><p style="margin:0;color:var(--muted)">Jadwal belum tersedia.</p></div>`;
-      return;
+    } else {
+      const today = new Intl.DateTimeFormat("id-ID", { weekday: "long", timeZone: "Asia/Jakarta" }).format();
+      box.innerHTML = `<div class="day-picker" role="group" aria-label="Pilih hari">
+        <button class="pick-chip active" type="button" aria-pressed="true">Semua</button>
+        ${days.map(({ day }) => `<button type="button" class="pick-chip" aria-pressed="false">${esc(day)}</button>`).join("")}
+      </div>` + days.map(({ day, animeList }) => `<section class="day-block">
+        <h2>${esc(day)}${day === today ? '<span class="pill accent">Hari ini</span>' : ""}</h2>
+        ${animeList?.length ? cardGrid(animeList, { tab: activeTab }) : '<p class="empty-note">Belum ada jadwal rilis.</p>'}
+      </section>`).join("");
+      const sections = box.querySelectorAll(".day-block");
+      const buttons = box.querySelectorAll(".day-picker button");
+      buttons.forEach((btn, index) => btn.addEventListener("click", () => {
+        buttons.forEach((item) => {
+          item.classList.toggle("active", item === btn);
+          item.setAttribute("aria-pressed", String(item === btn));
+        });
+        sections.forEach((section, i) => section.hidden = index !== 0 && index !== i + 1);
+      }));
     }
-    box.innerHTML = days
-      .map(
-        (day) => `<section class="day-block">
-          <h2>${esc(day.day)}</h2>
-          ${cardGrid(day.animeList || [], { tab: activeTab })}
-        </section>`
-      )
-      .join("");
   } else {
     box.innerHTML = cardGrid(data.animeList || [], { tab: activeTab });
   }
 
-  if (!homeData) return;
+  const top10 = homeData?.top10?.animeList || [];
+  const movies = (homeData?.movie?.animeList || []).slice(0, 5);
+  document.getElementById("trend-list").innerHTML = top10.length
+    ? top10.map((item, i) => trendRow(item, i)).join("")
+    : `<p class="empty-note">Trending belum tersedia.</p>`;
+  document.getElementById("movie-list").innerHTML = movies.length
+    ? movies.map((item, i) => trendRow(item, i, true)).join("")
+    : `<p class="empty-note">Movie belum tersedia.</p>`;
 
-  // Hero slider dari Top 10 + detail (sinopsis, genre, status)
-  const top10 = homeData.top10?.animeList || [];
+  const heroEl = document.getElementById("hero-slider");
   const heroItems = top10.slice(0, 3);
-  if (heroItems.length) {
-    const detailResults = await Promise.allSettled(
-      heroItems.map((item) => api(`/anime/${encodeURIComponent(item.animeId)}`))
-    );
-    if (token !== renderToken) return;
-
-    const slides = heroItems
-      .map((item, i) => {
-        const detail = detailResults[i].status === "fulfilled" ? detailResults[i].value : null;
-        const synopsis = (detail?.synopsis?.paragraphs || []).join(" ").trim();
-        const heroGenres = (detail?.genreList || []).slice(0, 4);
-        const metaParts = [detail?.season || detail?.aired, detail?.type, detail?.status].filter(Boolean);
-        const poster = posterUrl(item.poster);
-        const href = `#/anime/${encodeURIComponent(item.animeId)}`;
-
-        return `<div class="hero-slide ${i === 0 ? "active" : ""}">
-          <div class="hero-info">
-            <a class="hero-poster" href="${href}">
-              ${poster ? `<img src="${poster}" alt="${esc(item.title)}" referrerpolicy="no-referrer">` : ""}
-            </a>
-            <div class="hero-text">
-              <span class="hero-kicker">Trending #${esc(item.rank || i + 1)}</span>
-              <h1>${esc(item.title)}</h1>
-              <p class="hero-meta">${esc(metaParts.join(" • ") || "Anime Populer")}</p>
-              ${synopsis ? `<p class="hero-synopsis">${esc(truncate(synopsis, 240))}</p>` : ""}
-              ${
-                heroGenres.length
-                  ? `<div class="hero-genres">${heroGenres.map((g) => `<span>${esc(g.title)}</span>`).join("")}</div>`
-                  : ""
-              }
-              <div class="hero-actions">
-                <a class="btn btn-primary" href="${href}">Lihat Detail</a>
-                <a class="btn" href="#/search?q=${encodeURIComponent(item.title)}">Cari Serupa</a>
-                ${
-                  item.score
-                    ? `<span class="pill accent" style="align-self:center">★ ${esc(scoreValue(item.score))}</span>`
-                    : ""
-                }
-              </div>
-            </div>
-          </div>
-          <a class="hero-banner" href="${href}">
-            ${poster ? `<img src="${poster}" alt="${esc(item.title)}" referrerpolicy="no-referrer">` : ""}
-            <span class="hero-banner-tag">Trending #${esc(item.rank || i + 1)}</span>
-            <span class="hero-banner-label">${esc(item.title)}</span>
-          </a>
-        </div>`;
-      })
-      .join("");
-
-    const heroEl = document.getElementById("hero-slider");
-    if (heroEl) {
-      heroEl.innerHTML =
-        slides +
-        `<div class="hero-dots">${heroItems
-          .map(
-            (_, i) =>
-              `<button class="hero-dot ${i === 0 ? "active" : ""}" type="button" aria-label="Slide ${i + 1}" data-slide="${i}"></button>`
-          )
-          .join("")}</div>`;
-      initHero();
-    }
-
-    const trendEl = document.getElementById("trend-list");
-    if (trendEl) {
-      trendEl.innerHTML = top10.length
-        ? top10.map((item, i) => trendRow(item, i)).join("")
-        : `<div class="loading">Belum ada data trending.</div>`;
-    }
-
-    const movieEl = document.getElementById("movie-list");
-    if (movieEl) {
-      const movies = (homeData.movie?.animeList || []).slice(0, 5);
-      movieEl.innerHTML = movies.length
-        ? movies.map((item, i) => trendRow(item, i, true)).join("")
-        : `<div class="loading">Belum ada data movie.</div>`;
-    }
+  if (!heroItems.length || heroEl.hidden) {
+    heroEl.hidden = true;
+    return;
   }
+  await renderHero(heroEl, heroItems, token);
+}
+
+async function renderHero(heroEl, heroItems, token) {
+  const detailResults = await Promise.allSettled(
+    heroItems.map((item) => api(`/anime/${encodeURIComponent(item.animeId)}`))
+  );
+  if (token !== renderToken) return;
+
+  const slides = heroItems.map((item, i) => {
+    const detail = detailResults[i].value;
+    const synopsis = (detail?.synopsis?.paragraphs || []).join(" ").trim();
+    const genres = (detail?.genreList || []).slice(0, 4);
+    const rating = scoreValue(detail?.score) || scoreValue(item.score);
+    const meta = [detail?.season || detail?.aired, detail?.type || item.type, detail?.status || item.status];
+    const poster = posterUrl(item.poster || detail?.poster);
+    const href = `#/anime/${encodeURIComponent(item.animeId)}`;
+
+    return `<div class="hero-slide ${i === 0 ? "active" : ""}">
+      ${poster ? `<a class="hero-banner" href="${href}" tabindex="-1" aria-label="Lihat detail ${esc(item.title)}">
+        <img src="${poster}" alt="" fetchpriority="${i === 0 ? "high" : "low"}" referrerpolicy="no-referrer" onerror="this.remove()">
+      </a>` : ""}
+      <div class="hero-info">
+        <div class="hero-kicker">${uiIcon("flame")} Trending #${esc(item.rank || i + 1)}</div>
+        <h1>${esc(item.title)}</h1>
+        <p class="hero-meta">${rating ? `<strong>★ ${esc(rating)}</strong>` : ""}${esc(meta.filter(Boolean).join(" • ") || "Anime Populer")}</p>
+        ${synopsis ? `<p class="hero-synopsis">${esc(truncate(synopsis, 240))}</p>` : ""}
+        ${genres.length ? `<div class="hero-genres">${genres.map((g) => `<span>${esc(g.title)}</span>`).join("")}</div>` : ""}
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="${href}">Lihat Detail ${uiIcon("chevronRight")}</a>
+          <a class="btn" href="#/search?q=${encodeURIComponent(item.title)}">${uiIcon("search")} Cari Serupa</a>
+        </div>
+      </div>
+    </div>`;
+  }).join("");
+
+  heroEl.innerHTML = slides + (heroItems.length > 1 ? `<div class="hero-controls">
+    <div class="hero-dots">${heroItems.map((item, i) =>
+      `<button class="hero-dot" type="button" aria-label="Tampilkan ${esc(item.title)}" data-slide="${i}"></button>`
+    ).join("")}</div>
+    <button class="btn hero-toggle" type="button"></button>
+    <button class="btn" type="button" data-step="-1" aria-label="Rekomendasi sebelumnya">${uiIcon("chevronLeft")}</button>
+    <button class="btn" type="button" data-step="1" aria-label="Rekomendasi berikutnya">${uiIcon("chevronRight")}</button>
+  </div>` : "");
+  initHero(heroEl);
 }
 
 async function renderSearch(token, params) {
   const query = (params.get("q") || "").trim();
   const genreId = (params.get("genre") || "").trim();
   if (!query) {
-    app.innerHTML = `<div class="panel"><h2>Pencarian</h2><p style="margin:0;color:var(--muted)">Ketik judul anime atau pilih genre di kolom pencarian atas.</p></div>`;
+    app.innerHTML = `<div class="panel"><h2>Pencarian</h2><p>Ketik judul anime di kolom pencarian atas.</p></div>`;
     return;
   }
 
@@ -867,8 +894,17 @@ async function renderSearch(token, params) {
       <h2>${esc(heading)}</h2>
       <span class="pill">${list.length} hasil</span>
     </div>
-    ${cardGrid(list)}
+    ${list.length ? cardGrid(list) : `<div class="panel empty-search" role="status">
+      ${uiIcon("search")}<strong>Anime tidak ditemukan</strong>
+      <p>Coba gunakan sebagian judul atau periksa ejaannya.</p>
+      <button type="button" class="btn btn-primary" id="edit-search">Ubah pencarian</button>
+      ${genreId ? `<a class="btn" href="#/search?q=${encodeURIComponent(query)}">Cari di semua genre</a>` : ""}
+    </div>`}
   `;
+  document.getElementById("edit-search")?.addEventListener("click", () => {
+    searchInput.focus();
+    searchInput.select();
+  });
 }
 
 async function renderGenre(token, genreId) {
@@ -911,9 +947,6 @@ async function renderAnime(token, animeId) {
   const score = scoreValue(data.score);
 
   const metaRows = [
-    ["Status", data.status],
-    ["Tipe", data.type],
-    ["Skor", score],
     ["Studio", data.studios],
     ["Produser", data.producers],
     ["Musim", data.season],
@@ -921,8 +954,7 @@ async function renderAnime(token, animeId) {
     ["Sumber", data.source],
     ["Tayang", data.aired],
     ["Total Episode", data.episodes],
-    ["Japanese", data.japanese],
-    ["English", data.english],
+    ["Judul Jepang", data.english && data.japanese],
   ].filter(([, value]) => value);
 
   app.innerHTML = `
@@ -934,15 +966,17 @@ async function renderAnime(token, animeId) {
       <div class="detail-poster">
         ${posterUrl(data.poster) ? `<img src="${posterUrl(data.poster)}" alt="${esc(data.title)}" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
       </div>
-      <div>
+      <div class="detail-summary">
         <h1>${esc(data.title)}</h1>
         ${data.english || data.japanese ? `<p class="alt-titles">${esc(data.english || data.japanese)}</p>` : ""}
         <div class="badges">
           ${data.status ? `<span class="pill accent">${esc(data.status)}</span>` : ""}
           ${data.type ? `<span class="pill">${esc(data.type)}</span>` : ""}
           ${score ? `<span class="pill">★ ${esc(score)}</span>` : ""}
-          ${episodes.length ? `<span class="pill">${episodes.length} episode terbaru</span>` : ""}
         </div>
+        ${episodes.length ? `<button class="btn btn-primary" id="jump-episodes" type="button">${uiIcon("list")} Pilih Episode</button>` : ""}
+      </div>
+      <div class="detail-body">
         ${metaRows.length ? `<ul class="meta-list">${metaRows.map(([k, v]) => `<li><span>${esc(k)}:</span> ${esc(v)}</li>`).join("")}</ul>` : ""}
         ${synopsis ? `<div class="synopsis">${synopsis.split("\n").filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join("")}</div>` : ""}
         ${genreChips(data.genreList)}
@@ -951,12 +985,12 @@ async function renderAnime(token, animeId) {
 
     ${
       episodes.length
-        ? `<section class="panel ep-panel">
+        ? `<section class="panel ep-panel" tabindex="-1">
             <h2>Daftar Episode <span class="count-pill" id="ep-count" aria-live="polite">${episodes.length}</span></h2>
             <div class="ep-tools">
               <label class="search-box">
                 ${uiIcon("search")}
-                <input id="ep-filter" type="search" placeholder="Cari episode..." autocomplete="off" />
+                <input id="ep-filter" type="search" aria-label="Cari episode" placeholder="Cari episode..." autocomplete="off" />
               </label>
               ${
                 episodes.length > 1
@@ -987,6 +1021,11 @@ async function renderAnime(token, animeId) {
   `;
 
   if (episodes.length) {
+    document.getElementById("jump-episodes").addEventListener("click", () => {
+      const panel = app.querySelector(".ep-panel");
+      panel.focus({ preventScroll: true });
+      panel.scrollIntoView({ block: "start" });
+    });
     const listEl = document.getElementById("ep-list");
     const filterEl = document.getElementById("ep-filter");
     const sortEl = document.getElementById("ep-sort");
@@ -1224,6 +1263,31 @@ async function renderEpisode(token, episodeId) {
           }
         </section>
 
+        <nav class="ep-nav" aria-label="Navigasi episode">
+          ${
+            data.hasPrevEpisode && data.prevEpisode
+              ? `<a href="#/episode/${encodeURIComponent(data.prevEpisode.episodeId)}">
+                  <span class="ep-nav-dir">${uiIcon("chevronLeft")} Sebelumnya</span>
+                  <strong>${esc(navEpisodeLabel(data.prevEpisode, allEpisodes))}</strong>
+                </a>`
+              : `<a class="disabled" aria-disabled="true">
+                  <span class="ep-nav-dir">${uiIcon("chevronLeft")} Sebelumnya</span>
+                  <strong>Tidak tersedia</strong>
+                </a>`
+          }
+          ${
+            data.hasNextEpisode && data.nextEpisode
+              ? `<a href="#/episode/${encodeURIComponent(data.nextEpisode.episodeId)}">
+                  <span class="ep-nav-dir">Berikutnya ${uiIcon("chevronRight")}</span>
+                  <strong>${esc(navEpisodeLabel(data.nextEpisode, allEpisodes))}</strong>
+                </a>`
+              : `<a class="disabled" aria-disabled="true">
+                  <span class="ep-nav-dir">Berikutnya ${uiIcon("chevronRight")}</span>
+                  <strong>Belum tersedia</strong>
+                </a>`
+          }
+        </nav>
+
         <section class="panel">
           <h2>Link Download</h2>
           ${downloadsHtml(data.downloadUrl)}
@@ -1237,31 +1301,6 @@ async function renderEpisode(token, episodeId) {
               </section>`
             : ""
         }
-
-        <div class="ep-nav">
-          ${
-            data.hasPrevEpisode && data.prevEpisode
-              ? `<a href="#/episode/${encodeURIComponent(data.prevEpisode.episodeId)}">
-                  <span class="ep-nav-dir">${uiIcon("chevronLeft")} Sebelumnya</span>
-                  <strong>${esc(navEpisodeLabel(data.prevEpisode, "Episode Sebelumnya"))}</strong>
-                </a>`
-              : `<a class="disabled" href="#">
-                  <span class="ep-nav-dir">${uiIcon("chevronLeft")} Sebelumnya</span>
-                  <strong>Episode Sebelumnya</strong>
-                </a>`
-          }
-          ${
-            data.hasNextEpisode && data.nextEpisode
-              ? `<a href="#/episode/${encodeURIComponent(data.nextEpisode.episodeId)}">
-                  <span class="ep-nav-dir">Berikutnya ${uiIcon("chevronRight")}</span>
-                  <strong>${esc(navEpisodeLabel(data.nextEpisode, "Episode Berikutnya"))}</strong>
-                </a>`
-              : `<a class="disabled" href="#">
-                  <span class="ep-nav-dir">Berikutnya ${uiIcon("chevronRight")}</span>
-                  <strong>Episode Berikutnya</strong>
-                </a>`
-          }
-        </div>
       </div>
 
       <aside class="episode-side">
@@ -1514,6 +1553,7 @@ function getRoute() {
 }
 
 async function handleRoute() {
+  closeGenreDrawer();
   const token = ++renderToken;
   const route = getRoute();
 
@@ -1588,6 +1628,5 @@ document.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("hashchange", handleRoute);
-window.addEventListener("DOMContentLoaded", handleRoute);
 initGenreDrawer();
 handleRoute();
