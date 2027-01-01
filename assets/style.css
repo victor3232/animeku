@@ -338,14 +338,11 @@ body.drawer-open {
   color: var(--champagne);
 }
 
-.genre-drawer-icon svg {
-  width: 19px;
-  height: 19px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.9;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.genre-drawer-icon img {
+  display: block;
+  width: 31px;
+  height: 31px;
+  object-fit: contain;
 }
 
 .genre-drawer-title strong {
