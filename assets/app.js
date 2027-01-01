@@ -1345,6 +1345,66 @@ function renderNotFound() {
   </div>`;
 }
 
+function initNavPagination() {
+  const wrap = document.getElementById("navbar-wrap");
+  const inner = document.getElementById("navbar-inner");
+  if (!wrap || !inner) return;
+  const prev = wrap.querySelector(".nav-page-prev");
+  const next = wrap.querySelector(".nav-page-next");
+  if (!prev || !next) return;
+
+  const update = () => {
+    const max = Math.max(0, inner.scrollWidth - inner.clientWidth);
+    const overflowing = max > 2;
+    const atStart = inner.scrollLeft <= 2;
+    const atEnd = inner.scrollLeft >= max - 2;
+    prev.hidden = !overflowing || atStart;
+    next.hidden = !overflowing || atEnd;
+    wrap.classList.toggle("has-prev", !prev.hidden);
+    wrap.classList.toggle("has-next", !next.hidden);
+  };
+
+  const move = (direction) => {
+    const step = Math.max(180, Math.round(inner.clientWidth * 0.72));
+    inner.scrollBy({ left: step * direction, behavior: "smooth" });
+  };
+
+  prev.addEventListener("click", () => move(-1));
+  next.addEventListener("click", () => move(1));
+
+  let frame = 0;
+  inner.addEventListener(
+    "scroll",
+    () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        update();
+      });
+    },
+    { passive: true }
+  );
+  window.addEventListener("resize", update);
+  if ("ResizeObserver" in window) {
+    new ResizeObserver(update).observe(inner);
+  }
+  requestAnimationFrame(update);
+  if (document.fonts?.ready) document.fonts.ready.then(update).catch(() => {});
+}
+
+function revealActiveNav() {
+  const inner = document.getElementById("navbar-inner");
+  const active = document.querySelector(".navbar a.active");
+  if (!inner || !active || inner.scrollWidth <= inner.clientWidth + 2) return;
+  const box = inner.getBoundingClientRect();
+  const link = active.getBoundingClientRect();
+  if (link.left < box.left + 34 || link.right > box.right - 34) {
+    const target =
+      inner.scrollLeft + link.left - box.left - (inner.clientWidth - link.width) / 2;
+    inner.scrollTo({ left: Math.max(0, target), behavior: "smooth" });
+  }
+}
+
 /* ---------- Router ---------- */
 
 function getRoute() {
@@ -1369,6 +1429,7 @@ async function handleRoute() {
   document.querySelectorAll(".navbar a").forEach((link) => {
     link.classList.toggle("active", link.getAttribute("href") === currentHash);
   });
+  revealActiveNav();
 
   searchInput.value = route.path === "/search" ? route.params.get("q") || "" : "";
   window.scrollTo(0, 0);
@@ -1407,4 +1468,5 @@ searchForm.addEventListener("submit", (event) => {
 
 window.addEventListener("hashchange", handleRoute);
 window.addEventListener("DOMContentLoaded", handleRoute);
+initNavPagination();
 handleRoute();

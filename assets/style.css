@@ -230,15 +230,110 @@ img {
   border-bottom: 1px solid #120003;
 }
 
+.navbar-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.navbar-wrap::before,
+.navbar-wrap::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 64px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.navbar-wrap::before {
+  left: 0;
+  background: linear-gradient(90deg, #2c070f 0%, rgba(44, 7, 15, 0.95) 38%, rgba(44, 7, 15, 0) 100%);
+}
+
+.navbar-wrap::after {
+  right: 0;
+  background: linear-gradient(270deg, #2c070f 0%, rgba(44, 7, 15, 0.95) 38%, rgba(44, 7, 15, 0) 100%);
+}
+
+.navbar-wrap.has-prev::before,
+.navbar-wrap.has-next::after {
+  opacity: 1;
+}
+
 .navbar-inner {
   display: flex;
   align-items: center;
   gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-behavior: smooth;
+  scroll-snap-type: x proximity;
   scrollbar-width: none;
 }
 
 .navbar-inner::-webkit-scrollbar {
+  display: none;
+}
+
+.navbar-inner a {
+  scroll-snap-align: start;
+}
+
+.nav-page {
+  position: absolute;
+  top: 50%;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  border: 1px solid #7a3049;
+  background: rgba(35, 4, 11, 0.94);
+  color: var(--champagne);
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  transition: background 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s;
+}
+
+.nav-page-prev {
+  left: 2px;
+}
+
+.nav-page-next {
+  right: 2px;
+}
+
+.nav-page svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nav-page:hover {
+  border-color: var(--accent);
+  background: #4a0d1b;
+  color: #fff;
+}
+
+.nav-page:focus-visible {
+  outline: 2px solid var(--champagne);
+  outline-offset: 2px;
+}
+
+.nav-page[hidden] {
   display: none;
 }
 
@@ -2152,5 +2247,16 @@ main {
   }
   .side-ep-list .search-box input {
     font-size: 16px;
+  }
+  .section-tabs {
+    width: 100%;
+    gap: 6px;
+  }
+  .section-tab {
+    flex: 1 1 calc(33.333% - 4px);
+    min-width: 0;
+    padding: 7px 6px;
+    text-align: center;
+    white-space: nowrap;
   }
 }
