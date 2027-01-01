@@ -13,6 +13,16 @@ const FALLBACK_SOURCE_KEY = Buffer.from("c2FtZWhhZGFrdVVybA==", "base64").toStri
   "utf8"
 );
 
+const SOURCE_TERMS = [
+  "YW5pbWFzdQ==",
+  "c2FtZWhhZGFrdQ==",
+  "c2Fua2F2b2xsZXJlaQ==",
+  "c2FtZWhhZGFrdS5jYXJl",
+  "c2FtZWhhZGFrdS5jYXNh",
+]
+  .map((value) => Buffer.from(value, "base64").toString("utf8"))
+  .sort((a, b) => b.length - a.length);
+
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
@@ -131,6 +141,71 @@ async function fetchFallbackData(pathname, params) {
 
   scrubFallback(payload);
   return payload.data;
+}
+
+function sanitizeText(value) {
+  let text = String(value ?? "");
+  for (const term of SOURCE_TERMS) {
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    text = text.replace(new RegExp(escaped, "gi"), "Animekuy");
+  }
+  return text;
+}
+
+function proxyToken(url) {
+  return Buffer.from(String(url), "utf8").toString("base64url");
+}
+
+function proxifyDownloadUrls(node) {
+  if (Array.isArray(node)) {
+    node.forEach((item) => proxifyDownloadUrls(item));
+    return;
+  }
+  if (!node || typeof node !== "object") return;
+  for (const key of Object.keys(node)) {
+    const value = node[key];
+    if (key === "url" && typeof value === "string" && /^https?:\/\//i.test(value)) {
+      node[key] = `/api/go?u=${proxyToken(value)}`;
+    } else if (typeof value === "string") {
+      if (!/^https?:\/\//i.test(value) && !/Id$/.test(key)) {
+        node[key] = sanitizeText(value);
+      }
+    } else if (value && typeof value === "object") {
+      proxifyDownloadUrls(value);
+    }
+  }
+}
+
+function sanitizeResponseData(data) {
+  const walk = (node) => {
+    if (Array.isArray(node)) {
+      for (let index = 0; index < node.length; index += 1) {
+        const value = node[index];
+        if (typeof value === "string") node[index] = sanitizeText(value);
+        else if (value && typeof value === "object") walk(value);
+      }
+      return;
+    }
+    if (!node || typeof node !== "object") return;
+
+    for (const key of Object.keys(node)) {
+      const value = node[key];
+      if (key === "poster" && typeof value === "string" && /^https?:\/\//i.test(value)) {
+        node[key] = `/api/image?u=${proxyToken(value)}`;
+      } else if (key === "downloadUrl" && value && typeof value === "object") {
+        proxifyDownloadUrls(value);
+      } else if (typeof value === "string") {
+        if (!/^https?:\/\//i.test(value) && !/Id$/.test(key)) {
+          node[key] = sanitizeText(value);
+        }
+      } else if (value && typeof value === "object") {
+        walk(value);
+      }
+    }
+  };
+
+  if (data && typeof data === "object") walk(data);
+  return data;
 }
 
 /* ---------- HTML helpers ---------- */
@@ -1135,6 +1210,7 @@ export default async function handler(req, res) {
       }
     }
 
+    data = sanitizeResponseData(data);
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.setHeader("Cache-Control", "s-maxage=300, stale-while-revalidate=600");
     return res.status(200).json({ status: "success", message: "", data });

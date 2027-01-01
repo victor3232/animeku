@@ -4,6 +4,8 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import handler from "./api/data.js";
+import imageHandler from "./api/image.js";
+import goHandler from "./api/go.js";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -43,6 +45,16 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === "/api/data") {
       await handler(req, wrapRes(res));
+      return;
+    }
+
+    if (url.pathname === "/api/image" || url.pathname === "/api/image.js") {
+      await imageHandler(req, wrapRes(res));
+      return;
+    }
+
+    if (url.pathname === "/api/go" || url.pathname === "/api/go.js") {
+      await goHandler(req, wrapRes(res));
       return;
     }
 

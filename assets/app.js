@@ -36,6 +36,7 @@ function safeUrl(value) {
   const raw = decodeEntities(value || "").trim();
   if (!raw) return "";
   if (/^https?:\/\//i.test(raw)) return esc(raw);
+  if (/^\/(?!\/)/.test(raw)) return esc(raw);
   return "";
 }
 
