@@ -104,7 +104,6 @@ img {
   background: linear-gradient(135deg, #43111e, #240911);
   color: var(--champagne);
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
 .menu-toggle svg {
@@ -267,7 +266,6 @@ img {
   border-color: #e394aa;
   background: linear-gradient(135deg, #a83252, #6e142b);
   color: #fff;
-  box-shadow: inset 0 -2px 0 var(--champagne);
 }
 
 /* ============ Genre drawer ============ */
@@ -374,7 +372,6 @@ body.drawer-open {
   background: #200a11;
   color: #f1e3e6;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
 }
 
 .drawer-close svg {
@@ -458,7 +455,6 @@ body.drawer-open {
   color: #f1e3e6;
   font-size: 13px;
   font-weight: 600;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
 .genre-link .ui-icon {
@@ -761,7 +757,6 @@ main {
   color: #f0dfe3;
   font-size: 12px;
   font-weight: 700;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
 
 .section-tab .ui-icon {
@@ -1316,7 +1311,6 @@ main {
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
 }
 
 .btn:hover {
@@ -1590,7 +1584,6 @@ main {
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
 }
 
 .sort-btn:hover {
@@ -1623,7 +1616,6 @@ main {
   background: linear-gradient(180deg, #28151e, #21121a);
   color: #f2e5e8;
   text-align: center;
-  transition: border-color 0.15s, background 0.15s, color 0.15s, box-shadow 0.15s;
 }
 
 .ep-chip-k {
@@ -1647,7 +1639,6 @@ main {
 .ep-chip:hover {
   border-color: var(--accent);
   background: linear-gradient(180deg, #371b28, #2c1621);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
 }
 
 .ep-chip:hover .ep-chip-k {
@@ -1833,7 +1824,6 @@ main {
   font-weight: 700;
   line-height: 1.2;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, color 0.15s, box-shadow 0.15s;
 }
 
 .pick-chip:hover:not(:disabled):not(.active) {
@@ -1846,7 +1836,6 @@ main {
   border-color: #e394aa;
   background: linear-gradient(135deg, #b23a59, #7c1933);
   color: #fff;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
 
 .pick-chip:disabled {
@@ -1895,7 +1884,6 @@ main {
   color: #f0d9df;
   font-size: 12px;
   font-weight: 700;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
 }
 
 .dl-link-badge {
@@ -1954,7 +1942,6 @@ main {
   border: 1px solid #46202d;
   background: #25141c;
   color: var(--text);
-  transition: border-color 0.15s, background 0.15s;
 }
 
 .ep-nav a:last-child {
@@ -2089,7 +2076,6 @@ main {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: #ecdde1;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
 }
 
 .side-ep-link:hover {
@@ -2102,7 +2088,6 @@ main {
   background: linear-gradient(135deg, #c64a68, #8e2440);
   border-color: #e394aa;
   color: #fff;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
 }
 
 .side-ep-list .empty-note {
@@ -2185,6 +2170,178 @@ main {
   color: #fff;
   font-size: 13px;
   box-shadow: var(--shadow);
+}
+
+/* ============ Consistent 3D button style ============ */
+:is(
+  .menu-toggle,
+  .search-form button,
+  .header-pill,
+  .header-pill.active,
+  .drawer-close,
+  .genre-link,
+  .genre-link.active,
+  .section-tab,
+  .section-tab.active,
+  .filter-form button,
+  .btn,
+  .btn-primary,
+  .sort-btn,
+  .ep-chip,
+  .batch-item,
+  .pick-chip,
+  .pick-chip.active,
+  .dl-link,
+  .ep-nav a,
+  .side-ep-link,
+  .side-ep-link.current,
+  .genre-chip,
+  .hero-dot,
+  .hero-dot.active
+) {
+  transform: translateY(0);
+  box-shadow: inset 0 calc(0px - var(--btn-depth, 3px)) 0 0 var(--btn-lip, #13070c),
+    var(--btn-raised, 0 2px 4px rgba(0, 0, 0, 0.24));
+  transition: var(--btn-motion, transform 0.14s ease, box-shadow 0.14s ease, background 0.15s ease,
+      border-color 0.15s ease, color 0.15s ease, filter 0.15s ease);
+}
+
+:is(
+  .menu-toggle,
+  .search-form button,
+  .header-pill,
+  .header-pill.active,
+  .drawer-close,
+  .genre-link,
+  .genre-link.active,
+  .section-tab,
+  .section-tab.active,
+  .filter-form button,
+  .btn,
+  .btn-primary,
+  .sort-btn,
+  .ep-chip,
+  .batch-item,
+  .pick-chip,
+  .pick-chip.active,
+  .dl-link,
+  .ep-nav a,
+  .side-ep-link,
+  .side-ep-link.current,
+  .genre-chip,
+  .hero-dot,
+  .hero-dot.active
+):hover:not(:disabled) {
+  box-shadow: inset 0 calc(0px - var(--btn-depth, 3px)) 0 0 var(--btn-lip, #13070c),
+    var(--btn-raised-hover, 0 4px 9px rgba(0, 0, 0, 0.32));
+}
+
+:is(
+  .menu-toggle,
+  .search-form button,
+  .header-pill,
+  .header-pill.active,
+  .drawer-close,
+  .genre-link,
+  .genre-link.active,
+  .section-tab,
+  .section-tab.active,
+  .filter-form button,
+  .btn,
+  .btn-primary,
+  .sort-btn,
+  .ep-chip,
+  .batch-item,
+  .pick-chip,
+  .pick-chip.active,
+  .dl-link,
+  .ep-nav a,
+  .side-ep-link,
+  .side-ep-link.current,
+  .genre-chip,
+  .hero-dot,
+  .hero-dot.active
+):active:not(:disabled) {
+  transform: translateY(var(--btn-press-y, 2px));
+  box-shadow: inset 0 -1px 0 0 var(--btn-lip, #13070c),
+    var(--btn-raised-pressed, 0 1px 2px rgba(0, 0, 0, 0.22));
+  transition-duration: 0.06s;
+}
+
+/* Aksen bawah per warna tombol, tetap lebih gelap dari warna tombolnya. */
+.menu-toggle {
+  --btn-lip: #0d0205;
+}
+
+.header-pill,
+.drawer-close,
+.genre-link {
+  --btn-lip: #080104;
+}
+
+.genre-link.all {
+  --btn-lip: #0d0206;
+}
+
+.genre-link.active,
+.search-form button,
+.btn.btn-primary {
+  --btn-lip: #5b1024;
+}
+
+.filter-form button,
+.header-pill.active {
+  --btn-lip: #4b0c1d;
+}
+
+.section-tab {
+  --btn-lip: #1d050c;
+}
+
+.section-tab.active {
+  --btn-lip: #68132a;
+}
+
+.btn,
+.sort-btn,
+.batch-item,
+.ep-nav a {
+  --btn-lip: #0c0307;
+}
+
+.ep-chip,
+.pick-chip,
+.side-ep-link {
+  --btn-lip: #0b0206;
+}
+
+.pick-chip.active {
+  --btn-lip: #5a1025;
+}
+
+.side-ep-link.current {
+  --btn-lip: #67122b;
+}
+
+.dl-link,
+.genre-chip {
+  --btn-lip: #0a0205;
+}
+
+.hero-dot {
+  --btn-depth: 2px;
+  --btn-press-y: 1px;
+  --btn-lip: #2a141c;
+  --btn-raised: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --btn-raised-hover: 0 2px 4px rgba(0, 0, 0, 0.32);
+  --btn-raised-pressed: 0 0 1px rgba(0, 0, 0, 0.2);
+}
+
+.hero-dot.active {
+  --btn-lip: #b59a78;
+  --btn-raised: 0 0 8px rgba(234, 215, 188, 0.65);
+  --btn-raised-hover: 0 0 10px rgba(234, 215, 188, 0.75);
+  --btn-raised-pressed: 0 0 4px rgba(234, 215, 188, 0.5);
 }
 
 /* ============ Responsive ============ */
