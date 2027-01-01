@@ -576,6 +576,7 @@ main {
 
 .poster {
   position: relative;
+  container-type: inline-size;
   aspect-ratio: 247 / 350;
   border-radius: 0;
   overflow: hidden;
@@ -601,6 +602,10 @@ main {
   right: 8px;
   z-index: 2;
   padding: 2px 6px;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   border-radius: 4px;
   background: #8e2440;
   color: #fff;
@@ -617,20 +622,114 @@ main {
 
 .status-ribbon {
   position: absolute;
-  top: 12px;
-  left: -34px;
   z-index: 2;
-  width: 120px;
-  transform: rotate(-45deg);
-  padding: 3px 0;
-  background: #c94f6d;
   color: #fff;
   text-align: center;
   font-size: 9px;
   font-weight: 800;
+  line-height: 1;
   letter-spacing: 0.4px;
   text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.status-ribbon--completed {
+  top: 21px;
+  left: -29px;
+  width: 120px;
+  transform: rotate(-45deg);
+  padding: 4px 0;
+  border-block: 1px solid #ffadc0;
+  background: #a83252;
+}
+
+.status-ribbon--terbaru {
+  top: 8px;
+  left: 0;
+  padding: 5px 21px 5px 8px;
+  font-size: 10px;
+  letter-spacing: 0.65px;
+  border-block: 1px solid #ffb4bf;
+  background: linear-gradient(110deg, #72112e, #b42149 80%);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+
+/* Dua garis paralel mengikuti ujung pita, tetap di dalam area label. */
+.status-ribbon--terbaru::after {
+  content: "";
+  position: absolute;
+  inset: 0 7px 0 auto;
+  width: 7px;
+  transform: skewX(-20deg);
+  border-inline: 2px solid var(--champagne);
+}
+
+.status-ribbon--jadwal,
+.status-ribbon--episode,
+.status-ribbon--anime {
+  top: 8px;
+  left: 0;
+  padding: 6px 13px 6px 7px;
+  border-left: 3px solid var(--accent);
+  color: var(--champagne);
+  background: #35101ef5;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 50%, 100% 100%, 0 100%);
+}
+
+.status-ribbon--ongoing {
+  top: 8px;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px 6px 8px;
+  background: var(--champagne);
+  color: #3a121d;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
+}
+
+.status-ribbon--ongoing::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #8e2440;
+  box-shadow: 0 0 0 2px rgba(142, 36, 64, 0.2);
+}
+
+.status-ribbon--failed {
+  top: 0;
+  left: 8px;
+  writing-mode: vertical-rl;
+  padding: 15px 5px 12px;
+  letter-spacing: 1px;
+  border-inline-start: 3px solid #ff6878;
+  background: repeating-linear-gradient(-45deg, #ff6878 0 3px, transparent 3px 6px) top / 100% 9px no-repeat,
+    #450b19;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 5px), 0 100%);
+}
+
+@container (max-width: 150px) {
+  .status-ribbon--terbaru {
+    padding-inline: 6px 20px;
+    font-size: 9px;
+    letter-spacing: 0.4px;
+  }
+
+  .status-ribbon--ongoing {
+    gap: 4px;
+    padding-inline: 6px 11px;
+  }
+
+  .poster:has(.status-ribbon) .type-badge {
+    right: 5px;
+    max-width: calc(100% - 83px);
+    padding-inline: 3px;
+    font-size: 9px;
+    letter-spacing: 0;
+  }
 }
 
 .poster-footer {
@@ -657,6 +756,13 @@ main {
   text-overflow: ellipsis;
 }
 
+.poster:has(.status-ribbon--terbaru) .ep-badge {
+  padding: 3px 9px 3px 7px;
+  background: #390819ed;
+  border-left: 3px solid #ff91ad;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+
 .sub-badge {
   flex-shrink: 0;
   padding: 2px 5px;
@@ -679,8 +785,14 @@ main {
   transition: opacity 0.18s ease;
 }
 
-.card:hover .play-overlay {
+.card:hover .play-overlay,
+.card-link:focus-visible .play-overlay {
   opacity: 1;
+}
+
+.card-link:focus-visible {
+  outline: 2px solid var(--champagne);
+  outline-offset: 3px;
 }
 
 .play-circle {
@@ -697,6 +809,7 @@ main {
 
 .card-body {
   padding: 8px 1px 0;
+  overflow-wrap: anywhere;
 }
 
 .card-title {

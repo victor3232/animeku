@@ -113,12 +113,25 @@ function bindRetry() {
   if (btn) btn.addEventListener("click", () => handleRoute());
 }
 
+function statusRibbon(item, tab, isEpisode) {
+  const status = String(item.status ?? "").trim().toLowerCase();
+  let key = status;
+  if (tab === "recent") key = "terbaru";
+  else if (!["completed", "ongoing", "failed"].includes(status)) {
+    if (tab === "schedule") key = "jadwal";
+    else if (tab === "ongoing" || tab === "completed") key = tab;
+    else if (isEpisode || item.episodeId) key = "episode";
+    else key = "anime";
+  }
+  return `<span class="status-ribbon status-ribbon--${key}">${key}</span>`;
+}
+
 function animeCard(item, options = {}) {
   const rawType = String(item.type || "");
   const isEpisode = /^Eps\b/i.test(rawType);
   let href;
 
-  if (options.preferEpisode && item.episodeId) {
+  if (options.tab === "recent" && item.episodeId) {
     href = `#/episode/${encodeURIComponent(item.episodeId)}`;
   } else if (isEpisode) {
     href = `#/episode/${encodeURIComponent(item.animeId)}`;
@@ -129,14 +142,11 @@ function animeCard(item, options = {}) {
   const poster = posterUrl(item.poster);
   const typeLabel = isEpisode ? "TV" : rawType || "TV";
   const typeClass = /movie/i.test(typeLabel) ? "movie" : "";
-  const isCompleted = /completed/i.test(String(item.status || ""));
-  const epLabel = isEpisode
-    ? rawType
-    : item.episodes
-      ? `Eps ${item.episodes}`
-      : /movie/i.test(typeLabel)
-        ? "Movie"
-        : item.status || item.releasedOn || "TV";
+  let epLabel = item.status || item.releasedOn || typeLabel;
+  if (options.tab === "schedule" && item.estimation) epLabel = item.estimation;
+  else if (isEpisode) epLabel = rawType;
+  else if (item.episodes) epLabel = `Eps ${item.episodes}`;
+  else if (typeClass === "movie") epLabel = "Movie";
   const meta = item.score
     ? `★ ${esc(scoreValue(item.score))}`
     : item.releasedOn
@@ -152,7 +162,7 @@ function animeCard(item, options = {}) {
       <div class="poster">
         ${poster ? `<img loading="lazy" referrerpolicy="no-referrer" src="${poster}" alt="${esc(item.title)}" onerror="this.remove()">` : ""}
         <span class="type-badge ${typeClass}">${esc(typeLabel)}</span>
-        ${isCompleted ? `<span class="status-ribbon">Completed</span>` : ""}
+        ${statusRibbon(item, options.tab, isEpisode)}
         <span class="play-overlay"><span class="play-circle">▶</span></span>
         <div class="poster-footer">
           <span class="ep-badge">${esc(epLabel)}</span>
@@ -403,14 +413,12 @@ async function renderHome(token, params) {
       .map(
         (day) => `<section class="day-block">
           <h2>${esc(day.day)}</h2>
-          ${cardGrid(day.animeList || [])}
+          ${cardGrid(day.animeList || [], { tab: activeTab })}
         </section>`
       )
       .join("");
   } else {
-    box.innerHTML = cardGrid(data.animeList || [], {
-      preferEpisode: activeTab === "recent",
-    });
+    box.innerHTML = cardGrid(data.animeList || [], { tab: activeTab });
   }
 
   if (!homeData) return;
