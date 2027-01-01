@@ -141,6 +141,219 @@ async function api(path, params = {}) {
   return payload.data;
 }
 
+/* ---------- Live search suggestions ---------- */
+
+const suggestionBox = document.createElement("div");
+suggestionBox.id = "search-suggestions";
+suggestionBox.className = "search-suggestions";
+suggestionBox.setAttribute("role", "listbox");
+suggestionBox.setAttribute("aria-label", "Rekomendasi pencarian");
+suggestionBox.hidden = true;
+searchForm.appendChild(suggestionBox);
+
+let suggestionTimer = null;
+let suggestionSeq = 0;
+let suggestionItems = [];
+let suggestionIndex = -1;
+const suggestionCache = new Map();
+
+function highlightMatch(text, query) {
+  const raw = String(text ?? "");
+  const needle = String(query ?? "").trim();
+  if (!needle) return esc(raw);
+  const lower = raw.toLowerCase();
+  const target = needle.toLowerCase();
+  const parts = [];
+  let cursor = 0;
+  let index = lower.indexOf(target);
+  while (index !== -1 && parts.length < 8) {
+    if (index > cursor) parts.push(esc(raw.slice(cursor, index)));
+    parts.push(`<mark>${esc(raw.slice(index, index + target.length))}</mark>`);
+    cursor = index + target.length;
+    index = lower.indexOf(target, cursor);
+  }
+  if (cursor < raw.length) parts.push(esc(raw.slice(cursor)));
+  return parts.join("");
+}
+
+function closeSearchSuggestions() {
+  suggestionSeq += 1;
+  clearTimeout(suggestionTimer);
+  suggestionTimer = null;
+  suggestionItems = [];
+  suggestionIndex = -1;
+  suggestionBox.hidden = true;
+  suggestionBox.innerHTML = "";
+  searchInput.setAttribute("aria-expanded", "false");
+  searchInput.removeAttribute("aria-activedescendant");
+}
+
+function setSuggestionActive(index) {
+  const options = suggestionBox.querySelectorAll(".search-suggestion");
+  if (!options.length) return;
+  suggestionIndex = ((index % options.length) + options.length) % options.length;
+  options.forEach((option, i) => {
+    const active = i === suggestionIndex;
+    option.classList.toggle("active", active);
+    option.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  const activeEl = options[suggestionIndex];
+  if (activeEl?.id) searchInput.setAttribute("aria-activedescendant", activeEl.id);
+  activeEl?.scrollIntoView({ block: "nearest" });
+}
+
+function showSuggestionStatus() {
+  suggestionItems = [];
+  suggestionIndex = -1;
+  suggestionBox.innerHTML = `<div class="search-suggestion-status" role="status"><span class="spinner"></span> Mencari rekomendasi...</div>`;
+  suggestionBox.hidden = false;
+  searchInput.setAttribute("aria-expanded", "true");
+}
+
+function renderSearchSuggestions(items, query) {
+  suggestionItems = items;
+  suggestionIndex = -1;
+  searchInput.removeAttribute("aria-activedescendant");
+  const allHref = `#/search?q=${encodeURIComponent(query)}`;
+
+  if (!items.length) {
+    suggestionBox.innerHTML = `
+      <div class="search-suggestion-empty" role="status">Tidak ada rekomendasi untuk “${esc(query)}”.</div>
+      <a class="search-suggestion-all" href="${allHref}">${uiIcon("search")} Cari tetap “${esc(query)}”</a>
+    `;
+    suggestionBox.hidden = false;
+    searchInput.setAttribute("aria-expanded", "true");
+    return;
+  }
+
+  suggestionBox.innerHTML = `
+    ${items
+      .map(({ item, kind }, i) => {
+        const href =
+          kind === "film"
+            ? mediaHref(item, { media: "film", tab: "film" })
+            : mediaHref(item);
+        const poster = posterUrl(item.poster);
+        const meta = [
+          kind === "film" ? "Drakor" : "Anime",
+          item.type && item.type !== kind ? item.type : "",
+          item.year || "",
+          item.episodes ? `${item.episodes} eps` : "",
+          item.status || "",
+        ]
+          .filter(Boolean)
+          .join(" • ");
+        return `<a class="search-suggestion" id="search-opt-${i}" data-index="${i}" role="option" aria-selected="false" href="${href}">
+          <span class="search-suggestion-poster">
+            ${poster ? `<img src="${poster}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : uiIcon("film")}
+          </span>
+          <span class="search-suggestion-info">
+            <strong>${highlightMatch(item.title, query)}</strong>
+            <small>${esc(meta)}</small>
+          </span>
+          <span class="search-suggestion-kind">${kind === "film" ? "Drakor" : "Anime"}</span>
+        </a>`;
+      })
+      .join("")}
+    <a class="search-suggestion-all" href="${allHref}">${uiIcon("search")} Lihat semua hasil untuk “${esc(query)}”</a>
+  `;
+  suggestionBox.hidden = false;
+  searchInput.setAttribute("aria-expanded", "true");
+}
+
+async function fetchSearchSuggestions(query) {
+  const q = query.trim();
+  if (q.length < 2) {
+    closeSearchSuggestions();
+    return;
+  }
+  if (suggestionCache.has(q)) {
+    renderSearchSuggestions(suggestionCache.get(q), q);
+    return;
+  }
+
+  const seq = ++suggestionSeq;
+  showSuggestionStatus();
+
+  const [animeData, filmData] = await Promise.all([
+    api("/search", { q }).catch(() => ({ animeList: [] })),
+    api("/film/search", { q }).catch(() => ({ animeList: [] })),
+  ]);
+  if (seq !== suggestionSeq || searchInput.value.trim() !== q) return;
+
+  const combined = [];
+  for (const item of animeData.animeList || []) {
+    if (item?.title) combined.push({ item, kind: "anime" });
+  }
+  for (const item of filmData.animeList || []) {
+    if (!item?.title) continue;
+    const duplicate = combined.some(
+      (entry) =>
+        entry.kind === "film" ||
+        entry.item.title.toLowerCase() === String(item.title).toLowerCase()
+    );
+    if (!duplicate) combined.push({ item, kind: "film" });
+  }
+
+  const needle = q.toLowerCase();
+  const rank = (title) => {
+    const value = String(title || "").toLowerCase();
+    if (value === needle) return 0;
+    if (value.startsWith(needle)) return 1;
+    const wordStart = value.split(/\s+/).some((word) => word.startsWith(needle));
+    if (wordStart) return 2;
+    if (value.includes(needle)) return 3;
+    return 4;
+  };
+  combined.sort((a, b) => rank(a.item.title) - rank(b.item.title));
+  const top = combined.slice(0, 8);
+
+  if (suggestionCache.size >= 40) {
+    const oldest = suggestionCache.keys().next().value;
+    suggestionCache.delete(oldest);
+  }
+  suggestionCache.set(q, top);
+  renderSearchSuggestions(top, q);
+}
+
+suggestionBox.addEventListener("click", (event) => {
+  if (event.target.closest("a")) closeSearchSuggestions();
+});
+
+searchInput.addEventListener("input", () => {
+  const q = searchInput.value.trim();
+  clearTimeout(suggestionTimer);
+  suggestionTimer = null;
+  if (q.length < 2) {
+    closeSearchSuggestions();
+    return;
+  }
+  if (suggestionBox.hidden) showSuggestionStatus();
+  suggestionTimer = setTimeout(() => fetchSearchSuggestions(q), 220);
+});
+
+searchInput.addEventListener("focus", () => {
+  const q = searchInput.value.trim();
+  if (q.length >= 2 && suggestionBox.hidden) fetchSearchSuggestions(q);
+});
+
+searchInput.addEventListener("keydown", (event) => {
+  if (suggestionBox.hidden || !suggestionItems.length) return;
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    setSuggestionActive(suggestionIndex + 1);
+  } else if (event.key === "ArrowUp") {
+    event.preventDefault();
+    setSuggestionActive(suggestionIndex < 0 ? suggestionItems.length - 1 : suggestionIndex - 1);
+  } else if (event.key === "Escape") {
+    closeSearchSuggestions();
+  }
+});
+
+document.addEventListener("click", (event) => {
+  if (!searchForm.contains(event.target)) closeSearchSuggestions();
+});
+
 /* ---------- Shared views ---------- */
 
 function skeletonGrid(count = 12) {
@@ -1922,6 +2135,7 @@ function getRoute() {
 
 async function handleRoute() {
   closeMenu();
+  closeSearchSuggestions();
   const token = ++renderToken;
   const route = getRoute();
 
@@ -1974,6 +2188,17 @@ searchForm.addEventListener("submit", (event) => {
     searchInput.focus();
     return;
   }
+  if (!suggestionBox.hidden && suggestionIndex >= 0 && suggestionItems[suggestionIndex]) {
+    const selected = suggestionItems[suggestionIndex];
+    const href =
+      selected.kind === "film"
+        ? mediaHref(selected.item, { media: "film", tab: "film" })
+        : mediaHref(selected.item);
+    closeSearchSuggestions();
+    location.hash = href;
+    return;
+  }
+  closeSearchSuggestions();
   location.hash = `#/search?q=${encodeURIComponent(query)}`;
 });
 
