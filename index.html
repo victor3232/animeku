@@ -31,9 +31,16 @@
           </a>
 
           <form id="search-form" class="search-form" role="search">
-            <select id="search-genre" aria-label="Filter genre" title="Filter genre">
-              <option value="">Semua Genre</option>
-            </select>
+            <div class="genre-field">
+              <svg class="genre-field-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z" />
+                <circle cx="7.5" cy="7.5" r="1.3" />
+              </svg>
+              <label class="genre-field-label" for="search-genre">Genre</label>
+              <select id="search-genre" aria-label="Filter genre" title="Filter genre">
+                <option value="">Semua</option>
+              </select>
+            </div>
             <input
               id="search-input"
               type="search"
