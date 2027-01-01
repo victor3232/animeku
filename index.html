@@ -31,13 +31,15 @@
           </a>
 
           <form id="search-form" class="search-form" role="search">
+            <select id="search-genre" aria-label="Filter genre" title="Filter genre">
+              <option value="">Semua Genre</option>
+            </select>
             <input
               id="search-input"
               type="search"
-              placeholder="Cari anime, mis. One Piece..."
+              placeholder="Cari anime..."
               autocomplete="off"
               aria-label="Cari anime"
-              required
             />
             <button type="submit" aria-label="Cari">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
@@ -54,50 +56,6 @@
         </div>
       </div>
 
-      <nav class="navbar" aria-label="Navigasi utama">
-        <div class="container navbar-wrap" id="navbar-wrap">
-          <button class="nav-page nav-page-prev" type="button" aria-label="Geser menu ke kiri" aria-controls="navbar-inner" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
-          </button>
-          <div class="navbar-inner" id="navbar-inner">
-          <a href="#/">
-            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h14V9.5" /><path d="M9.5 21v-6h5v6" /></svg>
-            <span>Home</span>
-          </a>
-          <a href="#/?tab=ongoing">
-            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m10 8 6 4-6 4z" /></svg>
-            <span>Ongoing</span>
-          </a>
-          <a href="#/?tab=completed">
-            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8.5 12.5 2.5 2.5 4.5-5" /></svg>
-            <span>Completed</span>
-          </a>
-          <a href="#/?tab=movie">
-            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 4v16M17 4v16M3 9h4M17 9h4M3 15h4M17 15h4" /></svg>
-            <span>Movie</span>
-          </a>
-          <a href="#/schedule">
-            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>
-            <span>Jadwal Rilis</span>
-          </a>
-          <a href="#/genre/action">
-            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>
-            <span>Action</span>
-          </a>
-          <a href="#/genre/romance">
-            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 5.6a5.5 5.5 0 0 0-7.8 0L12 6.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 22l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8z" /></svg>
-            <span>Romance</span>
-          </a>
-          <a href="#/genre/fantasy">
-            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z" /></svg>
-            <span>Fantasy</span>
-          </a>
-          </div>
-          <button class="nav-page nav-page-next" type="button" aria-label="Geser menu ke kanan" aria-controls="navbar-inner" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
-          </button>
-        </div>
-      </nav>
     </header>
 
     <main id="app" class="container">

@@ -2,6 +2,7 @@ const app = document.getElementById("app");
 const toastEl = document.getElementById("toast");
 const searchForm = document.getElementById("search-form");
 const searchInput = document.getElementById("search-input");
+const searchGenre = document.getElementById("search-genre");
 
 let renderToken = 0;
 let toastTimer = null;
@@ -455,6 +456,58 @@ function genreChips(genres) {
     .join("")}</div>`;
 }
 
+let genresPromise = null;
+
+function fetchGenres() {
+  if (!genresPromise) {
+    genresPromise = api("/genres")
+      .then((data) => data.genreList || [])
+      .catch((err) => {
+        genresPromise = null;
+        throw err;
+      });
+  }
+  return genresPromise;
+}
+
+function fillGenreOptions(select, genres) {
+  if (!select) return;
+  const current = select.value;
+  select.innerHTML =
+    `<option value="">Semua Genre</option>` +
+    (genres || [])
+      .map((genre) => `<option value="${esc(genre.genreId)}">${esc(genre.title)}</option>`)
+      .join("");
+  if (current && (genres || []).some((genre) => genre.genreId === current)) {
+    select.value = current;
+  }
+}
+
+function syncHeaderGenre() {
+  if (!searchGenre) return;
+  const raw = (location.hash || "#/").slice(1);
+  const [pathPart, queryPart = ""] = raw.split("?");
+  const params = new URLSearchParams(queryPart);
+  let value = "";
+  if (pathPart.startsWith("/genre/")) {
+    value = decodeURIComponent(pathPart.slice("/genre/".length));
+  } else if (pathPart === "/search") {
+    value = params.get("genre") || "";
+  }
+  searchGenre.value = value;
+  if (searchGenre.value !== value) searchGenre.value = "";
+}
+
+async function initGenreFilter() {
+  try {
+    const genres = await fetchGenres();
+    fillGenreOptions(searchGenre, genres);
+    syncHeaderGenre();
+  } catch {
+    // biarkan pilihan default "Semua Genre"
+  }
+}
+
 /* ---------- Views ---------- */
 
 async function renderHome(token, params) {
@@ -465,6 +518,7 @@ async function renderHome(token, params) {
     ["movie", "Movie"],
     ["schedule", "Jadwal"],
   ];
+  const visibleTabs = tabs.filter(([key]) => key !== "schedule");
   const tab = params.get("tab") || "recent";
   const activeTab = tabs.some(([key]) => key === tab) ? tab : "recent";
 
@@ -494,7 +548,7 @@ async function renderHome(token, params) {
         <div class="section-bar">
           <h2>${titles[activeTab]}</h2>
           <div class="section-tabs">
-            ${tabs
+            ${visibleTabs
               .map(
                 ([key, label]) =>
                   `<a class="section-tab ${key === activeTab ? "active" : ""}" href="#/?tab=${key}">${label}</a>`
@@ -554,7 +608,7 @@ async function renderHome(token, params) {
       const genre = document.getElementById("filter-genre")?.value || "";
       const status = document.getElementById("filter-status")?.value || "";
       if (query) {
-        location.hash = `#/search?q=${encodeURIComponent(query)}`;
+        location.hash = `#/search?q=${encodeURIComponent(query)}${genre ? `&genre=${encodeURIComponent(genre)}` : ""}`;
       } else if (genre) {
         location.hash = `#/genre/${encodeURIComponent(genre)}`;
       } else if (status === "schedule") {
@@ -570,23 +624,18 @@ async function renderHome(token, params) {
   const [tabResult, homeResult, genreResult] = await Promise.allSettled([
     api(endpoints[activeTab]),
     api("/home"),
-    api("/genres"),
+    fetchGenres(),
   ]);
   if (token !== renderToken) return;
 
   if (tabResult.status === "rejected") throw tabResult.reason;
   const data = tabResult.value;
   const homeData = homeResult.status === "fulfilled" ? homeResult.value : null;
-  const genres = genreResult.status === "fulfilled" ? genreResult.value.genreList || [] : [];
+  const genres = genreResult.status === "fulfilled" ? genreResult.value || [] : [];
 
-  const genreSelect = document.getElementById("filter-genre");
-  if (genreSelect && genres.length) {
-    genreSelect.innerHTML =
-      `<option value="">Semua Genre</option>` +
-      genres
-        .map((genre) => `<option value="${esc(genre.genreId)}">${esc(genre.title)}</option>`)
-        .join("");
-  }
+  fillGenreOptions(document.getElementById("filter-genre"), genres);
+  fillGenreOptions(searchGenre, genres);
+  syncHeaderGenre();
 
   const box = document.getElementById("home-content");
   if (!box) return;
@@ -696,10 +745,14 @@ async function renderHome(token, params) {
 
 async function renderSearch(token, params) {
   const query = (params.get("q") || "").trim();
+  const genreId = (params.get("genre") || "").trim();
   if (!query) {
-    app.innerHTML = `<div class="panel"><h2>Pencarian</h2><p style="margin:0;color:var(--muted)">Ketik judul anime di kolom pencarian atas.</p></div>`;
+    app.innerHTML = `<div class="panel"><h2>Pencarian</h2><p style="margin:0;color:var(--muted)">Ketik judul anime atau pilih genre di kolom pencarian atas.</p></div>`;
     return;
   }
+
+  const dataPromise = api("/search", { q: query });
+  const genresPromise = genreId ? fetchGenres().catch(() => []) : Promise.resolve([]);
 
   app.innerHTML = `
     <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Pencarian</span></div>
@@ -707,14 +760,26 @@ async function renderSearch(token, params) {
     ${skeletonGrid(10)}
   `;
 
-  const data = await api("/search", { q: query });
+  const [data, genres] = await Promise.all([dataPromise, genresPromise]);
   if (token !== renderToken) return;
 
-  const list = data.animeList || [];
+  let list = data.animeList || [];
+  let genreTitle = "";
+  if (genreId) {
+    genreTitle = genres.find((genre) => genre.genreId === genreId)?.title || genreId;
+    list = list.filter((item) =>
+      (item.genreList || []).some((genre) => genre.genreId === genreId)
+    );
+    syncHeaderGenre();
+  }
+
+  const heading = genreTitle
+    ? `Hasil untuk “${query}” • ${genreTitle}`
+    : `Hasil untuk “${query}”`;
   app.innerHTML = `
     <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Pencarian</span></div>
     <div class="section-bar">
-      <h2>Hasil untuk “${esc(query)}”</h2>
+      <h2>${esc(heading)}</h2>
       <span class="pill">${list.length} hasil</span>
     </div>
     ${cardGrid(list)}
@@ -1345,66 +1410,6 @@ function renderNotFound() {
   </div>`;
 }
 
-function initNavPagination() {
-  const wrap = document.getElementById("navbar-wrap");
-  const inner = document.getElementById("navbar-inner");
-  if (!wrap || !inner) return;
-  const prev = wrap.querySelector(".nav-page-prev");
-  const next = wrap.querySelector(".nav-page-next");
-  if (!prev || !next) return;
-
-  const update = () => {
-    const max = Math.max(0, inner.scrollWidth - inner.clientWidth);
-    const overflowing = max > 2;
-    const atStart = inner.scrollLeft <= 2;
-    const atEnd = inner.scrollLeft >= max - 2;
-    prev.hidden = !overflowing || atStart;
-    next.hidden = !overflowing || atEnd;
-    wrap.classList.toggle("has-prev", !prev.hidden);
-    wrap.classList.toggle("has-next", !next.hidden);
-  };
-
-  const move = (direction) => {
-    const step = Math.max(180, Math.round(inner.clientWidth * 0.72));
-    inner.scrollBy({ left: step * direction, behavior: "smooth" });
-  };
-
-  prev.addEventListener("click", () => move(-1));
-  next.addEventListener("click", () => move(1));
-
-  let frame = 0;
-  inner.addEventListener(
-    "scroll",
-    () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        update();
-      });
-    },
-    { passive: true }
-  );
-  window.addEventListener("resize", update);
-  if ("ResizeObserver" in window) {
-    new ResizeObserver(update).observe(inner);
-  }
-  requestAnimationFrame(update);
-  if (document.fonts?.ready) document.fonts.ready.then(update).catch(() => {});
-}
-
-function revealActiveNav() {
-  const inner = document.getElementById("navbar-inner");
-  const active = document.querySelector(".navbar a.active");
-  if (!inner || !active || inner.scrollWidth <= inner.clientWidth + 2) return;
-  const box = inner.getBoundingClientRect();
-  const link = active.getBoundingClientRect();
-  if (link.left < box.left + 34 || link.right > box.right - 34) {
-    const target =
-      inner.scrollLeft + link.left - box.left - (inner.clientWidth - link.width) / 2;
-    inner.scrollTo({ left: Math.max(0, target), behavior: "smooth" });
-  }
-}
-
 /* ---------- Router ---------- */
 
 function getRoute() {
@@ -1426,12 +1431,10 @@ async function handleRoute() {
   }
 
   const currentHash = location.hash || "#/";
-  document.querySelectorAll(".navbar a").forEach((link) => {
-    link.classList.toggle("active", link.getAttribute("href") === currentHash);
-  });
-  revealActiveNav();
+  document.querySelector(".header-pill")?.classList.toggle("active", currentHash === "#/schedule");
 
   searchInput.value = route.path === "/search" ? route.params.get("q") || "" : "";
+  syncHeaderGenre();
   window.scrollTo(0, 0);
 
   try {
@@ -1462,11 +1465,28 @@ async function handleRoute() {
 searchForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const query = searchInput.value.trim();
-  if (!query) return;
-  location.hash = `#/search?q=${encodeURIComponent(query)}`;
+  const genre = searchGenre?.value || "";
+  if (!query && !genre) {
+    searchInput.focus();
+    return;
+  }
+  if (query) {
+    location.hash = `#/search?q=${encodeURIComponent(query)}${genre ? `&genre=${encodeURIComponent(genre)}` : ""}`;
+  } else {
+    location.hash = `#/genre/${encodeURIComponent(genre)}`;
+  }
+});
+
+searchGenre?.addEventListener("change", () => {
+  if (searchInput.value.trim()) return;
+  if (searchGenre.value) {
+    location.hash = `#/genre/${encodeURIComponent(searchGenre.value)}`;
+  } else if ((location.hash || "").startsWith("#/genre/")) {
+    location.hash = "#/";
+  }
 });
 
 window.addEventListener("hashchange", handleRoute);
 window.addEventListener("DOMContentLoaded", handleRoute);
-initNavPagination();
+initGenreFilter();
 handleRoute();
