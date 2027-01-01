@@ -1,4 +1,4 @@
-# Animeku
+# Animekuy
 
 Web streaming anime sederhana berbahasa Indonesia, siap deploy ke **Vercel** tanpa konfigurasi ribet.
 

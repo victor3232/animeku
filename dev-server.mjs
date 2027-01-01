@@ -77,5 +77,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Animeku dev server: http://localhost:${PORT}`);
+  console.log(`Animekuy dev server: http://localhost:${PORT}`);
 });

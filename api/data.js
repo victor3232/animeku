@@ -29,7 +29,7 @@ export default async function handler(req, res) {
     try {
       upstream = await fetch(target, {
         headers: {
-          "user-agent": "Mozilla/5.0 (compatible; Animeku/1.0)",
+          "user-agent": "Mozilla/5.0 (compatible; Animekuy/1.0)",
           accept: "application/json",
         },
         signal: controller.signal,

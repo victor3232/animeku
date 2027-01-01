@@ -295,7 +295,7 @@ img {
   height: 32px;
   padding: 0;
   transform: translateY(-50%);
-  border-radius: 50%;
+  border-radius: 8px;
   border: 1px solid #7a3049;
   background: rgba(35, 4, 11, 0.94);
   color: var(--champagne);
