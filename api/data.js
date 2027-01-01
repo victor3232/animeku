@@ -1,7 +1,8 @@
 // Vercel Serverless Function: proxy data internal aplikasi.
 // File ini berjalan di server; browser hanya memanggil /api/data?path=...
 
-import { routeFilm, resolveFilmServer, isFilmPayload } from "../lib/film.js";
+import { resolveFilmServer, isFilmPayload } from "../lib/film.js";
+import { routeDrakor } from "../lib/drakor.js";
 import { routeBackup, resolveBackupServer, isBackupPayload } from "../lib/anime-backup.js";
 
 const UPSTREAM_BASE = Buffer.from("aHR0cHM6Ly92MTguYW5pbWFzdS5kb2c=", "base64").toString(
@@ -31,6 +32,11 @@ const SOURCE_TERMS = [
   "Z3VkYW5ndmFwZQ==",
   "YXNzZXRzeQ==",
   "bGsyMXN0YXRpYw==",
+  "ZHJha29yaWQ=",
+  "bm9udG9uZHJha29y",
+  "ZHVuaWEyMQ==",
+  "YWJ5c3NwbGF5ZXI=",
+  "ZHJha29yLmNj",
 ]
   .map((value) => Buffer.from(value, "base64").toString("utf8"))
   .sort((a, b) => b.length - a.length);
@@ -1169,7 +1175,7 @@ export default async function handler(req, res) {
       !rawPath.startsWith("/") ||
       rawPath.includes("..") ||
       /[\u0000-\u001f\u007f\s\\?#]/.test(rawPath) ||
-      rawPath.length > 220
+      rawPath.length > 2048
     ) {
       return res.status(400).json({ status: "error", message: "Permintaan tidak valid." });
     }
@@ -1200,7 +1206,7 @@ export default async function handler(req, res) {
     if (parts.length === 2 && parts[0] === "server") {
       data = await routeServer(parts[1]);
     } else if (isFilmEndpoint) {
-      data = await routeFilm(filmParts, params);
+      data = await routeDrakor(filmParts, params);
       if (data === null) {
         return res.status(404).json({ status: "error", message: "Endpoint tidak ditemukan." });
       }

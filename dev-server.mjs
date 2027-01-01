@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import handler from "./api/data.js";
 import imageHandler from "./api/image.js";
 import goHandler from "./api/go.js";
+import mediaHandler from "./api/media.js";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -29,6 +30,17 @@ function wrapRes(res) {
     },
     send(body) {
       res.end(body);
+      return this;
+    },
+    write(chunk) {
+      return res.write(chunk);
+    },
+    end(chunk) {
+      res.end(chunk);
+      return this;
+    },
+    once(event, listener) {
+      res.once(event, listener);
       return this;
     },
     json(obj) {
@@ -55,6 +67,11 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === "/api/go" || url.pathname === "/api/go.js") {
       await goHandler(req, wrapRes(res));
+      return;
+    }
+
+    if (url.pathname === "/api/media" || url.pathname === "/api/media.js") {
+      await mediaHandler(req, wrapRes(res));
       return;
     }
 

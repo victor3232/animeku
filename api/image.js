@@ -21,6 +21,10 @@ const ALLOWED_HOSTS = new Set(
     "bGsyMW9mZmljaWFsLmNsb3Vk",
     "bGsyMXN0YXRpYy5idXp6",
     "czAubGsyMXN0YXRpYy5idXp6",
+    "YXNzZXRzLm5vbnRvbmRyYWtvci53ZWIuaWQ=",
+    "ZHVuaWEyMS5ldS5vcmc=",
+    "YXBpLm5vbnRvbmRyYWtvci53ZWIuaWQ=",
+    "ZHJha29yaWQubXkuaWQ=",
   ].map((value) => Buffer.from(value, "base64").toString("utf8"))
 );
 
@@ -52,24 +56,42 @@ export default async function handler(req, res) {
       return res.status(400).json({ status: "error", message: "Permintaan tidak valid." });
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 9000);
-    let upstream;
+    const fetchImage = async (url) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 9000);
+      try {
+        return await fetch(url.toString(), {
+          headers: {
+            "user-agent": USER_AGENT,
+            accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+            referer: `${url.origin}/`,
+          },
+          redirect: "follow",
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    let upstream = null;
     try {
-      upstream = await fetch(target.toString(), {
-        headers: {
-          "user-agent": USER_AGENT,
-          accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
-          referer: `${target.origin}/`,
-        },
-        redirect: "follow",
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timer);
+      upstream = await fetchImage(target);
+    } catch {
+      upstream = null;
+    }
+    if ((!upstream || !upstream.ok) && target.protocol === "https:") {
+      try {
+        const fallback = new URL(target.toString());
+        fallback.protocol = "http:";
+        const retry = await fetchImage(fallback);
+        if (retry.ok || !upstream) upstream = retry;
+      } catch {
+        // pakai hasil pertama
+      }
     }
 
-    if (!upstream.ok) {
+    if (!upstream || !upstream.ok) {
       return res.status(502).json({ status: "error", message: "Gambar tidak tersedia." });
     }
 

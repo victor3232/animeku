@@ -577,18 +577,10 @@ function renderMenuNav(route) {
     </a>`;
   }).join("");
   const filmLinks = [
-    ["latest", "Film & Series", "film"],
-    ["movies", "Film", "playCircle"],
-    ["series", "Series", "list"],
     ["drakor", "Drakor", "play"],
-    ["cdrama", "C-Drama", "film"],
   ].map(([key, label, icon]) => {
-    const href = key === "latest" ? "#/film" : `#/film?type=${key}`;
-    const isActive =
-      filmActive === key ||
-      (key === "latest" &&
-        !route.params.get("type") &&
-        (route.path === "/film" || route.path.startsWith("/film/")));
+    const href = "#/film";
+    const isActive = route.path === "/film" || route.path.startsWith("/film/");
     return `<a class="menu-link" href="${href}" ${isActive ? 'aria-current="page"' : ""}>
       ${uiIcon(icon)}${label}${uiIcon("chevronRight")}
     </a>`;
@@ -904,7 +896,7 @@ async function renderSearch(token, params) {
               : ""
           }${
             filmList.length
-              ? `<h3 class="search-group-title">Film & Series</h3>${cardGrid(filmList, { media: "film", tab: "film" })}`
+              ? `<h3 class="search-group-title">Drakor</h3>${cardGrid(filmList, { media: "film", tab: "film" })}`
               : ""
           }`
         : `<div class="panel empty-search" role="status">
@@ -952,35 +944,27 @@ async function renderGenre(token, genreId) {
 }
 
 const filmTypes = [
-  { key: "latest", label: "Terbaru", icon: "flame" },
-  { key: "movies", label: "Film", icon: "film" },
-  { key: "series", label: "Series", icon: "list" },
   { key: "drakor", label: "Drakor", icon: "playCircle" },
-  { key: "cdrama", label: "C-Drama", icon: "play" },
 ];
 
 async function renderFilm(token, params) {
-  const type = filmTypes.some((item) => item.key === params.get("type"))
-    ? params.get("type")
-    : "latest";
+  const type = "drakor";
   const genre = (params.get("genre") || "").trim();
   const page = Math.max(1, Number(params.get("page") || 1) || 1);
-  const activeMeta = filmTypes.find((item) => item.key === type) || filmTypes[0];
+  const activeMeta = filmTypes[0];
   const title = genre
     ? `Genre: ${genre.replace(/-/g, " ")}`
-    : activeMeta.key === "latest"
-      ? "Film & Series Terbaru"
-      : activeMeta.label;
+    : "Drakor Terbaru";
 
   app.innerHTML = `
-    <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Film & Series</span></div>
+    <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Drakor</span></div>
     <div class="section-bar">
       <h2>${esc(title)}</h2>
       <div class="section-tabs film-tabs">
         ${filmTypes
           .map(
             (item) =>
-              `<a class="section-tab ${item.key === type && !genre ? "active" : ""}" ${item.key === type && !genre ? 'aria-current="page"' : ""} href="${item.key === "latest" ? "#/film" : `#/film?type=${item.key}`}">${uiIcon(item.icon)}<span>${item.label}</span></a>`
+              `<a class="section-tab ${item.key === type && !genre ? "active" : ""}" ${item.key === type && !genre ? 'aria-current="page"' : ""} href="#/film">${uiIcon(item.icon)}<span>${item.label}</span></a>`
           )
           .join("")}
       </div>
@@ -1002,14 +986,14 @@ async function renderFilm(token, params) {
   };
 
   app.innerHTML = `
-    <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Film & Series</span></div>
+    <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Drakor</span></div>
     <div class="section-bar">
       <h2>${esc(title)} <span class="pill">${list.length} judul</span></h2>
       <div class="section-tabs film-tabs">
         ${filmTypes
           .map(
             (item) =>
-              `<a class="section-tab ${item.key === type && !genre ? "active" : ""}" ${item.key === type && !genre ? 'aria-current="page"' : ""} href="${item.key === "latest" ? "#/film" : `#/film?type=${item.key}`}">${uiIcon(item.icon)}<span>${item.label}</span></a>`
+              `<a class="section-tab ${item.key === type && !genre ? "active" : ""}" ${item.key === type && !genre ? 'aria-current="page"' : ""} href="#/film">${uiIcon(item.icon)}<span>${item.label}</span></a>`
           )
           .join("")}
       </div>
@@ -1060,7 +1044,7 @@ async function renderFilmWatch(token, id) {
 
   app.innerHTML = `
     <div class="crumbs">
-      <a href="#/film">Film & Series</a><span>/</span>
+      <a href="#/film">Drakor</a><span>/</span>
       <a href="#/film/watch/${encodeURIComponent(id)}">${esc(data.title)}</a><span>/</span>
       <span>Tonton</span>
     </div>
@@ -1080,6 +1064,14 @@ async function renderFilmWatch(token, id) {
               allowfullscreen
               referrerpolicy="no-referrer"
             ></iframe>
+            <video
+              id="player-video"
+              controls
+              playsinline
+              preload="metadata"
+              allowfullscreen
+              hidden
+            ></video>
             <div class="player-loading" id="player-loading" hidden><span class="spinner"></span>&nbsp;Memuat player...</div>
           </div>
           <div class="player-actions">
@@ -1172,7 +1164,7 @@ async function renderFilmWatch(token, id) {
 async function renderAnime(token, animeId) {
   const isFilm = /^(m|s)_/.test(String(animeId));
   app.innerHTML = `
-    <div class="crumbs">${isFilm ? `<a href="#/film">Film & Series</a>` : `<a href="#/">Beranda</a>`}<span>/</span><span>Memuat...</span></div>
+    <div class="crumbs">${isFilm ? `<a href="#/film">Drakor</a>` : `<a href="#/">Beranda</a>`}<span>/</span><span>Memuat...</span></div>
     <div class="panel"><div class="loading"><span class="spinner"></span> Memuat detail...</div></div>
   `;
 
@@ -1211,7 +1203,7 @@ async function renderAnime(token, animeId) {
 
   app.innerHTML = `
     <div class="crumbs">
-      ${filmDetail ? `<a href="#/film">Film & Series</a>` : `<a href="#/">Beranda</a>`}<span>/</span>
+      ${filmDetail ? `<a href="#/film">Drakor</a>` : `<a href="#/">Beranda</a>`}<span>/</span>
       ${filmDetail && data.filmKind === "series" ? `<a href="${detailPath}">${esc(data.title)}</a>` : `<span>${esc(data.title)}</span>`}
     </div>
 
@@ -1342,33 +1334,69 @@ function needsPopupPermission(src) {
   }
 }
 
+function isDirectMediaUrl(src) {
+  try {
+    const url = new URL(src, window.location.origin);
+    if (/\.(?:mp4|webm|ogg)$/i.test(url.pathname)) return true;
+    if (/\/api\/video\/?$/i.test(url.pathname)) return true;
+    if (/\/api\/media\/?$/i.test(url.pathname)) return true;
+    const target = url.searchParams.get("u");
+    if (target && /\.(?:mp4|webm|ogg)(?:$|[?#])/i.test(decodeURIComponent(target))) return true;
+    return false;
+  } catch {
+    return /\.(?:mp4|webm|ogg)(?:$|[?#])/i.test(String(src || ""));
+  }
+}
+
 function setPlayerSource(src) {
   const iframe = document.getElementById("player");
+  const video = document.getElementById("player-video");
   const loading = document.getElementById("player-loading");
   if (!iframe) return;
 
-  if (!src) {
+  const target = decodeEntities(src || "").trim();
+  if (!target) {
     toast("Link streaming tidak tersedia.");
     return;
   }
 
+  const openBtn = document.getElementById("open-new-tab");
+  if (openBtn) openBtn.href = target;
+
+  if (video && isDirectMediaUrl(target)) {
+    iframe.hidden = true;
+    iframe.removeAttribute("src");
+    video.hidden = false;
+    if (loading) loading.hidden = true;
+    video.src = target;
+    video.load();
+    const playAttempt = video.play();
+    if (playAttempt && typeof playAttempt.catch === "function") playAttempt.catch(() => {});
+    return;
+  }
+
+  if (video) {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    video.hidden = true;
+  }
+  iframe.hidden = false;
+
   // Blokir popup/iklan dari embed; host tertentu tetap diberi izin agar video tidak terkunci.
-  if (needsPopupPermission(src)) iframe.removeAttribute("sandbox");
+  if (needsPopupPermission(target)) iframe.removeAttribute("sandbox");
   else iframe.setAttribute("sandbox", PLAYER_SANDBOX);
 
   if (loading) loading.hidden = false;
   iframe.onload = () => {
     if (loading) loading.hidden = true;
   };
-  iframe.src = src;
+  iframe.src = target;
 
   // Jaga-jaga bila event load tidak terpanggil (mis. iframe lambat/diblokir).
   setTimeout(() => {
     if (loading) loading.hidden = true;
   }, 1800);
-
-  const openBtn = document.getElementById("open-new-tab");
-  if (openBtn) openBtn.href = src;
 }
 
 function serverPriority(server) {
@@ -1394,7 +1422,7 @@ function serverPriority(server) {
 
 function isBadEmbedUrl(url) {
   try {
-    const host = new URL(url).hostname.replace(/^www\./, "");
+    const host = new URL(url, window.location.origin).hostname.replace(/^www\./, "");
     return (
       host === "sametv.online" ||
       host.startsWith("biji.") ||
@@ -1407,7 +1435,7 @@ function isBadEmbedUrl(url) {
 
 function isDirectOrKnownGoodUrl(url) {
   try {
-    const u = new URL(url);
+    const u = new URL(url, window.location.origin);
     const host = u.hostname.replace(/^www\./, "");
     return (
       host === "blogger.com" ||
@@ -1421,6 +1449,8 @@ function isDirectOrKnownGoodUrl(url) {
       host.includes("drive.google") ||
       host === "streamtape.to" ||
       host === "listeamed.net" ||
+      /\/api\/video\/?$/i.test(u.pathname) ||
+      /\/api\/media\/?$/i.test(u.pathname) ||
       /\.mp4$/i.test(u.pathname) ||
       /\.m3u8$/i.test(u.pathname)
     );
@@ -1462,8 +1492,15 @@ function bindEpisodePlayer({ token, qualities, initialUrl, initialQualityIndex, 
   const reloadBtn = document.getElementById("reload-player");
   if (reloadBtn) {
     reloadBtn.addEventListener("click", () => {
+      const video = document.getElementById("player-video");
+      if (video && !video.hidden && video.src) {
+        video.currentTime = 0;
+        const playAttempt = video.play();
+        if (playAttempt && typeof playAttempt.catch === "function") playAttempt.catch(() => {});
+        return;
+      }
       const iframe = document.getElementById("player");
-      if (iframe && iframe.src) setPlayerSource(iframe.src);
+      if (iframe && iframe.src) setPlayerSource(iframe.getAttribute("src") || iframe.src);
     });
   }
 
@@ -1621,7 +1658,7 @@ async function renderEpisode(token, episodeId) {
 
   app.innerHTML = `
     <div class="crumbs">
-      <a href="${isFilm ? "#/film" : "#/"}">${isFilm ? "Film & Series" : "Beranda"}</a><span>/</span>
+      <a href="${isFilm ? "#/film" : "#/"}">${isFilm ? "Drakor" : "Beranda"}</a><span>/</span>
       ${
         data.animeId
           ? `<a href="${detailHash(data.animeId)}">${esc(animeData?.title || data.title)}</a><span>/</span>`
@@ -1646,6 +1683,14 @@ async function renderEpisode(token, episodeId) {
               allowfullscreen
               referrerpolicy="no-referrer"
             ></iframe>
+            <video
+              id="player-video"
+              controls
+              playsinline
+              preload="metadata"
+              allowfullscreen
+              hidden
+            ></video>
             <div class="player-loading" id="player-loading" hidden><span class="spinner"></span>&nbsp;Memuat player...</div>
           </div>
           <div class="player-actions">
