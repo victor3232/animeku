@@ -36,11 +36,33 @@ export default async function handler(req, res) {
       clearTimeout(timer);
     }
 
-    const body = await upstream.text();
-    res.setHeader(
-      "Content-Type",
-      upstream.headers.get("content-type") || "application/json; charset=utf-8"
-    );
+    let body = await upstream.text();
+    const contentType = upstream.headers.get("content-type") || "application/json; charset=utf-8";
+
+    // Bersihkan metadata sumber dari respons agar tidak ikut terekspos ke klien.
+    if (contentType.includes("json")) {
+      try {
+        const json = JSON.parse(body);
+        const scrub = (node) => {
+          if (Array.isArray(node)) {
+            node.forEach(scrub);
+            return;
+          }
+          if (node && typeof node === "object") {
+            delete node.creator;
+            delete node.samehadakuUrl;
+            delete node.href;
+            Object.keys(node).forEach((key) => scrub(node[key]));
+          }
+        };
+        scrub(json);
+        body = JSON.stringify(json);
+      } catch {
+        // biarkan body asli jika bukan JSON valid
+      }
+    }
+
+    res.setHeader("Content-Type", contentType);
     res.setHeader("Cache-Control", "s-maxage=300, stale-while-revalidate=600");
     return res.status(upstream.status).send(body);
   } catch (err) {
