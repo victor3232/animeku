@@ -3,11 +3,11 @@ const toastEl = document.getElementById("toast");
 const searchForm = document.getElementById("search-form");
 const searchInput = document.getElementById("search-input");
 const menuToggle = document.getElementById("menu-toggle");
-const genreDrawer = document.getElementById("genre-drawer");
-const genreOverlay = document.getElementById("genre-overlay");
-const genreClose = document.getElementById("genre-close");
-const genreSearchInput = document.getElementById("genre-search-input");
-const genreList = document.getElementById("genre-list");
+const menuDrawer = document.getElementById("menu-drawer");
+const menuOverlay = document.getElementById("menu-overlay");
+const menuClose = document.getElementById("menu-close");
+const menuNav = menuDrawer.querySelector(".menu-nav");
+const menuTrending = document.getElementById("menu-trending");
 
 let renderToken = 0;
 let toastTimer = null;
@@ -247,7 +247,8 @@ function cardGrid(items, options = {}) {
 
 const UI_ICONS = {
   pause: '<path d="M8 5v14M16 5v14" stroke-width="3"/>',
-  filter: '<path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>',
+  home: '<path d="m3 10 9-7 9 7v10H15v-7H9v7H3Z"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
   list: '<path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   sort: '<path d="M8 4v16m0 0-3-3m3 3 3-3M16 20V4m0 0-3 3m3-3 3 3"/>',
@@ -514,96 +515,70 @@ function fillGenreOptions(select, genres) {
   }
 }
 
-let genresCache = [];
+const sections = [
+  { key: "recent", label: "Terbaru", title: "Rilis Terbaru", icon: "flame", path: "/recent", menuTitle: "Beranda", menuIcon: "home" },
+  { key: "ongoing", label: "Ongoing", title: "Anime Ongoing", icon: "playCircle", path: "/ongoing" },
+  { key: "completed", label: "Completed", title: "Anime Completed", icon: "checkCircle", path: "/completed" },
+  { key: "movie", label: "Movie", title: "Anime Movie", icon: "film", path: "/movies", menuTitle: "Movie" },
+  { key: "schedule", label: "Jadwal", title: "Jadwal Rilis", icon: "calendar", path: "/schedule" },
+];
 
-function activeGenreId() {
-  const raw = (location.hash || "#/").slice(1);
-  const [pathPart, queryPart = ""] = raw.split("?");
-  if (pathPart.startsWith("/genre/")) {
-    try {
-      return decodeURIComponent(pathPart.slice("/genre/".length));
-    } catch {
-      return "";
-    }
+function sectionFor(params) {
+  return sections.find(({ key }) => key === params.get("tab")) || sections[0];
+}
+
+function renderMenuNav(route) {
+  const active = ["/", "/home"].includes(route.path) ? sectionFor(route.params).key
+    : route.path === "/schedule" ? "schedule" : null;
+  menuNav.innerHTML = sections.map(({ key, title, icon, menuTitle, menuIcon }) => {
+    const href = key === "recent" ? "#/" : key === "schedule" ? "#/schedule" : `#/?tab=${key}`;
+    return `<a class="menu-link" href="${href}" ${active === key ? 'aria-current="page"' : ""}>
+      ${uiIcon(menuIcon || icon)}${menuTitle || title}${uiIcon("chevronRight")}
+    </a>`;
+  }).join("");
+}
+
+// Bagikan permintaan beranda yang sedang berjalan dengan menu kiri.
+let homeRequest;
+function fetchHome() {
+  if (!homeRequest) {
+    homeRequest = api("/home").finally(() => { homeRequest = null; });
   }
-  if (pathPart === "/search") return new URLSearchParams(queryPart).get("genre") || "";
-  return "";
+  return homeRequest;
 }
 
-function renderGenreList(filter = "") {
-  if (!genreList) return;
-  const query = filter.trim().toLowerCase();
-  const active = activeGenreId();
-  const items = genresCache.filter(
-    (genre) => !query || String(genre.title || "").toLowerCase().includes(query)
-  );
-
-  const allLink = query
-    ? ""
-    : `<a class="genre-link all ${active ? "" : "active"}" href="#/" data-genre="">
-        <span>Semua Genre</span>${uiIcon("chevronRight")}
-      </a>`;
-
-  genreList.innerHTML =
-    allLink +
-    items
-      .map(
-        (genre) => `<a class="genre-link ${genre.genreId === active ? "active" : ""}" href="#/genre/${encodeURIComponent(genre.genreId)}" data-genre="${esc(genre.genreId)}">
-          <span>${esc(genre.title)}</span>${uiIcon("chevronRight")}
-        </a>`
-      )
-      .join("") +
-    (items.length
-      ? ""
-      : `<p class="genre-empty">Genre “${esc(filter.trim())}” tidak ditemukan.</p>`);
+function showMenuTrending(items) {
+  menuTrending.innerHTML = items?.length
+    ? items.slice(0, 5).map((item, i) => trendRow(item, i)).join("")
+    : '<p class="empty-note">Trending belum tersedia.</p>';
 }
 
-function syncGenreDrawerActive() {
-  if (!genreList) return;
-  const active = activeGenreId();
-  genreList.querySelectorAll(".genre-link").forEach((link) => {
-    link.classList.toggle("active", (link.dataset.genre || "") === active);
-  });
-}
-
-function openGenreDrawer() {
-  if (!genreDrawer) return;
-  if (genreSearchInput?.value) {
-    genreSearchInput.value = "";
-    renderGenreList();
-  }
-  genreDrawer.classList.add("open");
-  genreDrawer.setAttribute("aria-hidden", "false");
-  genreOverlay.hidden = false;
-  menuToggle?.setAttribute("aria-expanded", "true");
+function openMenu() {
+  menuDrawer.inert = false;
+  menuDrawer.classList.add("open");
+  menuDrawer.setAttribute("aria-hidden", "false");
+  menuOverlay.hidden = false;
+  menuToggle.setAttribute("aria-expanded", "true");
   document.body.classList.add("drawer-open");
-  genreClose?.focus();
+  menuDrawer.querySelector(".menu-body").scrollTop = 0;
+  menuClose.focus();
   document.querySelectorAll(".site-header, main, .footer").forEach((el) => { el.inert = true; });
-  genreList.querySelector(".active")?.scrollIntoView({ block: "nearest" });
-}
-
-function closeGenreDrawer(restoreFocus = false) {
-  if (!genreDrawer?.classList.contains("open")) return;
-  document.querySelectorAll(".site-header, main, .footer").forEach((el) => { el.inert = false; });
-  if (restoreFocus) menuToggle?.focus();
-  else if (genreDrawer.contains(document.activeElement)) document.activeElement.blur();
-  genreDrawer.classList.remove("open");
-  genreDrawer.setAttribute("aria-hidden", "true");
-  genreOverlay.hidden = true;
-  menuToggle?.setAttribute("aria-expanded", "false");
-  document.body.classList.remove("drawer-open");
-}
-
-async function initGenreDrawer() {
-  if (!genreList) return;
-  genreList.innerHTML = `<div class="loading"><span class="spinner"></span> Memuat genre...</div>`;
-  try {
-    genresCache = await fetchGenres();
-    renderGenreList();
-    syncGenreDrawerActive();
-  } catch {
-    genreList.innerHTML = `<p class="genre-empty">Gagal memuat daftar genre. Coba muat ulang halaman.</p>`;
+  if (!menuTrending.querySelector(".trend-item, .loading")) {
+    menuTrending.innerHTML = '<div class="loading"><span class="spinner"></span> Memuat...</div>';
+    fetchHome().then(data => showMenuTrending(data.top10?.animeList)).catch(() => showMenuTrending([]));
   }
+}
+
+function closeMenu() {
+  if (menuDrawer.inert) return;
+  document.querySelectorAll(".site-header, main, .footer").forEach((el) => { el.inert = false; });
+  menuToggle.focus({ preventScroll: true });
+  menuDrawer.inert = true;
+  menuDrawer.classList.remove("open");
+  menuDrawer.setAttribute("aria-hidden", "true");
+  menuOverlay.hidden = true;
+  menuToggle.setAttribute("aria-expanded", "false");
+  document.body.classList.remove("drawer-open");
 }
 
 /* ---------- Views ---------- */
@@ -618,37 +593,8 @@ function placeHomeFilter() {
 compactHome.addEventListener("change", placeHomeFilter);
 
 async function renderHome(token, params) {
-  const tabs = [
-    ["recent", "Terbaru"],
-    ["ongoing", "Ongoing"],
-    ["completed", "Completed"],
-    ["movie", "Movie"],
-    ["schedule", "Jadwal"],
-  ];
-  const visibleTabs = tabs.filter(([key]) => key !== "schedule");
-  const tabIcons = {
-    recent: "flame",
-    ongoing: "playCircle",
-    completed: "checkCircle",
-    movie: "film",
-  };
-  const tab = params.get("tab") || "recent";
-  const activeTab = tabs.some(([key]) => key === tab) ? tab : "recent";
-
-  const endpoints = {
-    recent: "/recent",
-    ongoing: "/ongoing",
-    completed: "/completed",
-    movie: "/movies",
-    schedule: "/schedule",
-  };
-  const titles = {
-    recent: "Rilis Terbaru",
-    ongoing: "Anime Ongoing",
-    completed: "Anime Completed",
-    movie: "Anime Movie",
-    schedule: "Jadwal Rilis",
-  };
+  const { key: activeTab, title, path } = sectionFor(params);
+  const visibleTabs = sections.filter(({ key }) => key !== "schedule");
 
   app.innerHTML = `
     <div class="home-layout">
@@ -657,13 +603,12 @@ async function renderHome(token, params) {
           <div class="loading"><span class="spinner"></span> Memuat rekomendasi...</div>
         </div>
         <div class="section-bar">
-          <h2>${titles[activeTab]}</h2>
-          <button class="btn filter-toggle" type="button" aria-expanded="false" aria-controls="home-filter">${uiIcon("filter")} Filter</button>
+          <h2>${title}</h2>
           <div class="section-tabs">
             ${visibleTabs
               .map(
-                ([key, label]) =>
-                  `<a class="section-tab ${key === activeTab ? "active" : ""}" ${key === activeTab ? 'aria-current="page"' : ""} href="#/?tab=${key}">${uiIcon(tabIcons[key])}<span>${label}</span></a>`
+                ({ key, label, icon }) =>
+                  `<a class="section-tab ${key === activeTab ? "active" : ""}" ${key === activeTab ? 'aria-current="page"' : ""} href="#/?tab=${key}">${uiIcon(icon)}<span>${label}</span></a>`
               )
               .join("")}
           </div>
@@ -710,11 +655,6 @@ async function renderHome(token, params) {
 
   const filterForm = document.getElementById("filter-form");
   placeHomeFilter();
-  const toggleFilter = app.querySelector(".filter-toggle");
-  toggleFilter.addEventListener("click", () => {
-    const open = document.getElementById("home-filter").classList.toggle("open");
-    toggleFilter.setAttribute("aria-expanded", String(open));
-  });
   if (filterForm) {
     const statusSel = document.getElementById("filter-status");
     if (statusSel && ["ongoing", "completed", "movie", "schedule"].includes(activeTab)) {
@@ -745,8 +685,8 @@ async function renderHome(token, params) {
   }
 
   const [tabResult, homeResult, genreResult] = await Promise.allSettled([
-    api(endpoints[activeTab]),
-    api("/home"),
+    api(path),
+    fetchHome(),
     fetchGenres(),
   ]);
   if (token !== renderToken) return;
@@ -757,11 +697,6 @@ async function renderHome(token, params) {
   const genres = genreResult.status === "fulfilled" ? genreResult.value || [] : [];
 
   fillGenreOptions(document.getElementById("filter-genre"), genres);
-  if (!genresCache.length && genres.length) {
-    genresCache = genres;
-    renderGenreList(genreSearchInput?.value || "");
-    syncGenreDrawerActive();
-  }
 
   const box = document.getElementById("home-content");
   if (!box) return;
@@ -794,6 +729,7 @@ async function renderHome(token, params) {
   }
 
   const top10 = homeData?.top10?.animeList || [];
+  if (top10.length && menuDrawer.inert) showMenuTrending(top10);
   const movies = (homeData?.movie?.animeList || []).slice(0, 5);
   document.getElementById("trend-list").innerHTML = top10.length
     ? top10.map((item, i) => trendRow(item, i)).join("")
@@ -1553,7 +1489,7 @@ function getRoute() {
 }
 
 async function handleRoute() {
-  closeGenreDrawer();
+  closeMenu();
   const token = ++renderToken;
   const route = getRoute();
 
@@ -1566,7 +1502,7 @@ async function handleRoute() {
   document.querySelector(".header-pill")?.classList.toggle("active", currentHash === "#/schedule");
 
   searchInput.value = route.path === "/search" ? route.params.get("q") || "" : "";
-  syncGenreDrawerActive();
+  renderMenuNav(route);
   window.scrollTo(0, 0);
 
   try {
@@ -1604,29 +1540,19 @@ searchForm.addEventListener("submit", (event) => {
   location.hash = `#/search?q=${encodeURIComponent(query)}`;
 });
 
-menuToggle?.addEventListener("click", () => {
-  if (genreDrawer?.classList.contains("open")) {
-    closeGenreDrawer(true);
-  } else {
-    openGenreDrawer();
-  }
+menuToggle.addEventListener("click", openMenu);
+menuClose.addEventListener("click", closeMenu);
+menuOverlay.addEventListener("click", closeMenu);
+menuDrawer.addEventListener("click", (event) => {
+  const link = event.target.closest("a");
+  if (!link) return;
+  closeMenu();
+  if (link.hash === location.hash) window.scrollTo(0, 0);
 });
-
-genreClose?.addEventListener("click", () => closeGenreDrawer(true));
-genreOverlay?.addEventListener("click", () => closeGenreDrawer(false));
-
-genreList?.addEventListener("click", (event) => {
-  if (event.target.closest("a.genre-link")) closeGenreDrawer(false);
-});
-
-genreSearchInput?.addEventListener("input", () => renderGenreList(genreSearchInput.value));
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && genreDrawer?.classList.contains("open")) {
-    closeGenreDrawer(true);
-  }
+  if (event.key === "Escape") closeMenu();
 });
 
 window.addEventListener("hashchange", handleRoute);
-initGenreDrawer();
 handleRoute();

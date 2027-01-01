@@ -27,10 +27,10 @@
               id="menu-toggle"
               class="menu-toggle"
               type="button"
-              aria-label="Buka daftar genre"
-              aria-controls="genre-drawer"
+              aria-label="Buka menu Animekuy"
+              aria-controls="menu-drawer"
               aria-expanded="false"
-              title="Daftar genre"
+              title="Menu Animekuy"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M4 7h16M4 12h16M4 17h16" />
@@ -70,33 +70,29 @@
 
     </header>
 
-    <div class="genre-overlay" id="genre-overlay" hidden></div>
-    <aside class="genre-drawer" id="genre-drawer" aria-label="Daftar genre anime" aria-hidden="true">
-      <div class="genre-drawer-head">
-        <div class="genre-drawer-title">
-          <span class="genre-drawer-icon">
+    <div class="menu-overlay" id="menu-overlay" hidden></div>
+    <aside class="menu-drawer" id="menu-drawer" role="dialog" aria-modal="true" aria-labelledby="menu-title" aria-hidden="true" inert>
+      <div class="menu-drawer-head">
+        <div class="menu-drawer-title">
+          <span class="menu-drawer-icon">
             <img src="/assets/logo.png" alt="" width="31" height="31" />
           </span>
           <div>
-            <strong>Genre Anime</strong>
-            <small>Pilih kategori favoritmu</small>
+            <strong id="menu-title">Menu Animekuy</strong>
+            <small>Streaming Anime Sub Indo</small>
           </div>
         </div>
-        <button id="genre-close" class="drawer-close" type="button" aria-label="Tutup daftar genre">
+        <button id="menu-close" class="drawer-close" type="button" aria-label="Tutup menu">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
         </button>
       </div>
-      <div class="genre-drawer-search">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-        <input
-          id="genre-search-input"
-          type="search"
-          placeholder="Cari genre..."
-          autocomplete="off"
-          aria-label="Cari genre"
-        />
+      <div class="menu-body">
+        <nav class="menu-nav" aria-label="Navigasi utama"></nav>
+        <section class="side-panel" aria-labelledby="menu-trending-title">
+          <div class="side-head" id="menu-trending-title">Trending Minggu Ini</div>
+          <div class="trend-list" id="menu-trending"></div>
+        </section>
       </div>
-      <nav class="genre-nav" id="genre-list" aria-label="Daftar genre"></nav>
     </aside>
 
     <main id="app" class="container">
