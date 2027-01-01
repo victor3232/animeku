@@ -37,6 +37,12 @@ const SOURCE_TERMS = [
   "ZHVuaWEyMQ==",
   "YWJ5c3NwbGF5ZXI=",
   "ZHJha29yLmNj",
+  "bG9rbG9r",
+  "aGVoZWthbmc=",
+  "c25zc2I=",
+  "c3VicGxheXRz",
+  "c2hhbnhpeGk=",
+  "ZHV0dW4=",
 ]
   .map((value) => Buffer.from(value, "base64").toString("utf8"))
   .sort((a, b) => b.length - a.length);

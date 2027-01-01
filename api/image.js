@@ -25,6 +25,9 @@ const ALLOWED_HOSTS = new Set(
     "ZHVuaWEyMS5ldS5vcmc=",
     "YXBpLm5vbnRvbmRyYWtvci53ZWIuaWQ=",
     "ZHJha29yaWQubXkuaWQ=",
+    "aW1nLnNuc3NiLmNvbQ==",
+    "aW1nLmhlaGVrYW5nLmNvbQ==",
+    "aW1nLmxva2xvay5zaXRl",
   ].map((value) => Buffer.from(value, "base64").toString("utf8"))
 );
 

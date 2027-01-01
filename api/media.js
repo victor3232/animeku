@@ -5,6 +5,18 @@ const ALLOWED_HOSTS = new Set(
   [
     "YXBpLm5vbnRvbmRyYWtvci53ZWIuaWQ=",
     "ZHJha29yLmNj",
+    "c3VicGxheXRzLmNvbQ==",
+    "c25zc2IuY29t",
+    "bG9rbG9rLnR2",
+    "bG9rbG9rLmNvbQ==",
+  ].map((value) => Buffer.from(value, "base64").toString("utf8"))
+);
+
+const NO_REFERER_HOSTS = new Set(
+  [
+    "c3VicGxheXRzLmNvbQ==",
+    "bG9rbG9rLnR2",
+    "bG9rbG9rLmNvbQ==",
   ].map((value) => Buffer.from(value, "base64").toString("utf8"))
 );
 
@@ -42,37 +54,93 @@ export default async function handler(req, res) {
       return res.status(400).json({ status: "error", message: "Permintaan tidak valid." });
     }
 
+    const host = normalizeHost(target.hostname);
+    const skipReferer = [...NO_REFERER_HOSTS].some(
+      (allowed) => host === allowed || host.endsWith(`.${allowed}`)
+    );
     const headers = {
       "user-agent": USER_AGENT,
       accept: "*/*",
-      referer: `${target.origin}/`,
+      ...(skipReferer ? {} : { referer: `${target.origin}/` }),
     };
-    if (req.headers?.range) headers.range = req.headers.range;
 
-    let upstream = null;
-    try {
-      upstream = await fetch(target.toString(), {
-        headers,
-        redirect: "follow",
-      });
-    } catch {
-      upstream = null;
-    }
-
-    if ((!upstream || !upstream.ok) && target.protocol === "https:") {
+    const fetchUpstream = async (url, extraHeaders = {}) => {
       try {
-        const fallback = new URL(target.toString());
-        fallback.protocol = "http:";
-        const retryHeaders = { ...headers, referer: `${fallback.origin}/` };
-        const retry = await fetch(fallback.toString(), {
-          headers: retryHeaders,
+        return await fetch(url.toString(), {
+          headers: { ...headers, ...extraHeaders },
           redirect: "follow",
         });
-        if (retry.ok || !upstream) upstream = retry;
       } catch {
-        // pakai hasil pertama
+        return null;
       }
+    };
+
+    const fetchWithFallback = async (extraHeaders = {}) => {
+      let upstream = await fetchUpstream(target, extraHeaders);
+      if ((!upstream || !upstream.ok) && target.protocol === "https:") {
+        try {
+          const fallback = new URL(target.toString());
+          fallback.protocol = "http:";
+          const retryHeaders = {
+            ...extraHeaders,
+            ...(skipReferer ? {} : { referer: `${fallback.origin}/` }),
+          };
+          const retry = await fetch(fallback, retryHeaders);
+          if (retry.ok || !upstream) upstream = retry;
+        } catch {
+          // pakai hasil pertama
+        }
+      }
+      return upstream;
+    };
+
+    const isHlsPlaylist = /\.m3u8?$/i.test(target.pathname);
+
+    if (isHlsPlaylist) {
+      const playlistRes = await fetchWithFallback();
+      const playlistType = playlistRes?.headers.get("content-type") || "";
+      if (!playlistRes || !playlistRes.ok) {
+        return res.status(502).json({ status: "error", message: "Media tidak tersedia." });
+      }
+      if (!/mpegurl|m3u/i.test(playlistType)) {
+        return res.status(502).json({ status: "error", message: "Media tidak tersedia." });
+      }
+      const text = await playlistRes.text();
+      const encodeTarget = (value) =>
+        Buffer.from(String(value), "utf8").toString("base64url");
+      const rewritten = text
+        .split(/\r?\n/)
+        .map((line) => {
+          const trimmed = line.trim();
+          if (!trimmed) return line;
+          if (trimmed.startsWith("#")) {
+            return line.replace(/URI="([^"]+)"/g, (match, uri) => {
+              try {
+                const absolute = new URL(uri, target).toString();
+                return `URI="/api/media?u=${encodeTarget(absolute)}"`;
+              } catch {
+                return match;
+              }
+            });
+          }
+          try {
+            const absolute = new URL(trimmed, target).toString();
+            return `/api/media?u=${encodeTarget(absolute)}`;
+          } catch {
+            return line;
+          }
+        })
+        .join("\n");
+      res.setHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=60, s-maxage=60");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.status(200);
+      if (req.method === "HEAD") return res.end();
+      return res.end(rewritten);
     }
+
+    if (req.headers?.range) headers.range = req.headers.range;
+    let upstream = await fetchWithFallback();
 
     if (!upstream || !upstream.ok) {
       return res.status(502).json({ status: "error", message: "Media tidak tersedia." });

@@ -1561,6 +1561,31 @@ function isDirectMediaUrl(src) {
   }
 }
 
+let activeHls = null;
+let activeVideoSource = "";
+
+function destroyActiveHls() {
+  if (!activeHls) return;
+  try {
+    activeHls.destroy();
+  } catch {
+    // abaikan
+  }
+  activeHls = null;
+}
+
+function isHlsUrl(src) {
+  try {
+    const url = new URL(src, window.location.origin);
+    if (/\.m3u8$/i.test(url.pathname)) return true;
+    const target = url.searchParams.get("u");
+    if (target && /\.m3u8(?:$|[?#])/i.test(decodeURIComponent(target))) return true;
+    return false;
+  } catch {
+    return /\.m3u8(?:$|[?#])/i.test(String(src || ""));
+  }
+}
+
 function setPlayerSource(src) {
   const iframe = document.getElementById("player");
   const video = document.getElementById("player-video");
@@ -1577,17 +1602,45 @@ function setPlayerSource(src) {
   if (openBtn) openBtn.href = target;
 
   if (video && isDirectMediaUrl(target)) {
+    destroyActiveHls();
+    activeVideoSource = target;
     iframe.hidden = true;
     iframe.removeAttribute("src");
     video.hidden = false;
     if (loading) loading.hidden = true;
-    video.src = target;
-    video.load();
-    const playAttempt = video.play();
-    if (playAttempt && typeof playAttempt.catch === "function") playAttempt.catch(() => {});
+    const playAttempt2 = () => {
+      const attempt = video.play();
+      if (attempt && typeof attempt.catch === "function") attempt.catch(() => {});
+    };
+    if (isHlsUrl(target) && window.Hls && window.Hls.isSupported()) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      const hls = new window.Hls({ enableWorker: true });
+      activeHls = hls;
+      hls.on(window.Hls.Events.MANIFEST_PARSED, playAttempt2);
+      hls.on(window.Hls.Events.ERROR, (_event, data) => {
+        if (data && data.fatal) {
+          try {
+            if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+            else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+          } catch {
+            // biarkan pemutar menampilkan error
+          }
+        }
+      });
+      hls.loadSource(target);
+      hls.attachMedia(video);
+    } else {
+      video.src = target;
+      video.load();
+      playAttempt2();
+    }
     return;
   }
 
+  destroyActiveHls();
+  activeVideoSource = "";
   if (video) {
     video.pause();
     video.removeAttribute("src");
@@ -1706,10 +1759,8 @@ function bindEpisodePlayer({ token, qualities, initialUrl, initialQualityIndex, 
   if (reloadBtn) {
     reloadBtn.addEventListener("click", () => {
       const video = document.getElementById("player-video");
-      if (video && !video.hidden && video.src) {
-        video.currentTime = 0;
-        const playAttempt = video.play();
-        if (playAttempt && typeof playAttempt.catch === "function") playAttempt.catch(() => {});
+      if (video && !video.hidden && activeVideoSource) {
+        setPlayerSource(activeVideoSource);
         return;
       }
       const iframe = document.getElementById("player");
