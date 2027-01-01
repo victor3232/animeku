@@ -795,7 +795,14 @@ async function renderGenre(token, genreId) {
   const data = await api(`/genres/${encodeURIComponent(genreId)}`);
   if (token !== renderToken) return;
 
-  const title = (data.genreList || []).find((g) => g.genreId === genreId)?.title || genreId;
+  let genreList = data.genreList || [];
+  if (!genreList.some((genre) => genre.genreId === genreId)) {
+    genreList = await fetchGenres().catch(() => genreList);
+    if (token !== renderToken) return;
+  }
+  const title =
+    genreList.find((genre) => genre.genreId === genreId)?.title ||
+    genreId.replace(/-/g, " ");
   app.innerHTML = `
     <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Genre</span></div>
     <div class="section-bar"><h2>Genre: ${esc(title)}</h2></div>
