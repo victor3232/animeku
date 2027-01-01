@@ -6,6 +6,8 @@ const UPSTREAM_BASE = Buffer.from(
   "base64"
 ).toString("utf8");
 
+const SOURCE_URL_KEY = Buffer.from("c2FtZWhhZGFrdVVybA==", "base64").toString("utf8");
+
 export default async function handler(req, res) {
   try {
     const url = new URL(req.url, "http://localhost");
@@ -50,7 +52,7 @@ export default async function handler(req, res) {
           }
           if (node && typeof node === "object") {
             delete node.creator;
-            delete node.samehadakuUrl;
+            delete node[SOURCE_URL_KEY];
             delete node.href;
             Object.keys(node).forEach((key) => scrub(node[key]));
           }
