@@ -1,6 +1,9 @@
 // Vercel Serverless Function: proxy data internal aplikasi.
 // File ini berjalan di server; browser hanya memanggil /api/data?path=...
 
+import { routeFilm, resolveFilmServer, isFilmPayload } from "../lib/film.js";
+import { routeBackup, resolveBackupServer, isBackupPayload } from "../lib/anime-backup.js";
+
 const UPSTREAM_BASE = Buffer.from("aHR0cHM6Ly92MTguYW5pbWFzdS5kb2c=", "base64").toString(
   "utf8"
 );
@@ -19,6 +22,15 @@ const SOURCE_TERMS = [
   "c2Fua2F2b2xsZXJlaQ==",
   "c2FtZWhhZGFrdS5jYXJl",
   "c2FtZWhhZGFrdS5jYXNh",
+  "YW5vYm95",
+  "YW5vYm95Lm9yLmF0",
+  "bGsyMQ==",
+  "bGsyMW9mZmljaWFs",
+  "bGF5YXJrYWNhMjE=",
+  "bm9udG9uZHJhbWE=",
+  "Z3VkYW5ndmFwZQ==",
+  "YXNzZXRzeQ==",
+  "bGsyMXN0YXRpYw==",
 ]
   .map((value) => Buffer.from(value, "base64").toString("utf8"))
   .sort((a, b) => b.length - a.length);
@@ -1064,6 +1076,9 @@ async function routeServer(serverId) {
     payload = null;
   }
 
+  if (isFilmPayload(payload)) return resolveFilmServer(payload);
+  if (isBackupPayload(payload)) return resolveBackupServer(payload);
+
   const looksLikePrimaryId =
     payload &&
     typeof payload === "object" &&
@@ -1167,9 +1182,33 @@ export default async function handler(req, res) {
     const params = new URLSearchParams(url.searchParams);
     params.delete("path");
 
+    const filmParts = parts[0] === "film" ? parts.slice(1) : null;
+    const isFilmEndpoint = Boolean(
+      filmParts &&
+        ((filmParts.length === 1 &&
+          ["home", "list", "search", "genres"].includes(filmParts[0])) ||
+          (filmParts.length === 2 &&
+            ["detail", "episode", "genres", "server"].includes(filmParts[0])))
+    );
+    const hasBackupId =
+      ["anime", "episode", "genres"].includes(parts[0]) &&
+      parts.length === 2 &&
+      typeof parts[1] === "string" &&
+      parts[1].startsWith("x:");
+
     let data;
     if (parts.length === 2 && parts[0] === "server") {
       data = await routeServer(parts[1]);
+    } else if (isFilmEndpoint) {
+      data = await routeFilm(filmParts, params);
+      if (data === null) {
+        return res.status(404).json({ status: "error", message: "Endpoint tidak ditemukan." });
+      }
+    } else if (hasBackupId) {
+      data = await routeBackup(parts, params);
+      if (data === null) {
+        return res.status(404).json({ status: "error", message: "Data tidak ditemukan." });
+      }
     } else {
       const fallbackPath = `/${parts.map(encodeURIComponent).join("/")}`;
       const isKnownEndpoint = [
@@ -1194,19 +1233,45 @@ export default async function handler(req, res) {
         return res.status(404).json({ status: "error", message: "Endpoint tidak ditemukan." });
       }
 
+      let candidate = null;
+      let lastError = null;
       try {
         const primary = await routePrimary(parts, params);
-        if (!shouldUseFallback(parts, primary, params)) {
-          data = primary;
-        } else {
-          try {
-            data = await fetchFallbackData(fallbackPath, params);
-          } catch {
-            data = primary;
-          }
+        if (primary !== null && primary !== undefined) {
+          candidate = primary;
+          if (!shouldUseFallback(parts, primary, params)) data = primary;
         }
-      } catch {
-        data = await fetchFallbackData(fallbackPath, params);
+      } catch (err) {
+        lastError = err;
+      }
+
+      if (data === undefined) {
+        try {
+          const fallback = await fetchFallbackData(fallbackPath, params);
+          if (fallback !== null && fallback !== undefined) {
+            if (candidate === null) candidate = fallback;
+            if (!shouldUseFallback(parts, fallback, params)) data = fallback;
+          }
+        } catch (err) {
+          lastError = err;
+        }
+      }
+
+      if (data === undefined) {
+        try {
+          const backup = await routeBackup(parts, params);
+          if (backup !== null && backup !== undefined) {
+            if (candidate === null) candidate = backup;
+            if (!shouldUseFallback(parts, backup, params)) data = backup;
+          }
+        } catch (err) {
+          lastError = err;
+        }
+      }
+
+      if (data === undefined) {
+        if (candidate !== null) data = candidate;
+        else throw lastError || new Error("Data tidak ditemukan.");
       }
     }
 

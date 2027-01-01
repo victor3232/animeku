@@ -13,6 +13,14 @@ const ALLOWED_HOSTS = new Set(
     "c2FtZWhhZGFrdS5jYXJl",
     "Y2RuLm15YW5pbWVsaXN0Lm5ldA==",
     "Y2FjaGUyLWVib29ramFwYW4uYWthbWFpemVkLm5ldA==",
+    "aTQud3AuY29t",
+    "YW5vYm95Lm9yLmF0",
+    "cG9zdGVyLmFzc2V0c3kuZGU=",
+    "dHYyLmxheWFya2FjYTIxLmRhZA==",
+    "b250eS53ZWJzaXRl",
+    "bGsyMW9mZmljaWFsLmNsb3Vk",
+    "bGsyMXN0YXRpYy5idXp6",
+    "czAubGsyMXN0YXRpYy5idXp6",
   ].map((value) => Buffer.from(value, "base64").toString("utf8"))
 );
 

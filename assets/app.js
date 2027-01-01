@@ -54,6 +54,47 @@ function posterUrl(value) {
   }
 }
 
+function filmKindRoute() {
+  const path = getRoute().path;
+  if (path === "/film" || path.startsWith("/film/")) return "film";
+  return "";
+}
+
+function mediaHref(item, options = {}) {
+  const id = String(item.animeId || item.id || "");
+  const isFilm = id.startsWith("m_") || id.startsWith("s_") || id.startsWith("e_") || options.media === "film";
+  if (options.tab === "recent" && item.episodeId) {
+    return filmIdHref(item.episodeId, `#/episode/${encodeURIComponent(item.episodeId)}`, isFilm);
+  }
+  if (isFilm) {
+    if (id.startsWith("e_") || item.type === "Episode") return `#/film/episode/${encodeURIComponent(id)}`;
+    if (id.startsWith("m_")) {
+      const path = getRoute().path;
+      if (path.startsWith("/film/") && path.includes("/episode/")) {
+        return `#/film/episode/${encodeURIComponent(id)}`;
+      }
+      return `#/film/watch/${encodeURIComponent(id)}`;
+    }
+    if (id.startsWith("s_")) return `#/film/watch/${encodeURIComponent(id)}`;
+  }
+  if (/^Eps\b/i.test(String(item.type || ""))) {
+    return `#/episode/${encodeURIComponent(id)}`;
+  }
+  return `#/anime/${encodeURIComponent(id)}`;
+}
+
+function filmIdHref(id, fallbackHref, isFilm) {
+  if (isFilm) return `#/film/episode/${encodeURIComponent(id)}`;
+  return fallbackHref;
+}
+
+function mediaKindFromId(id, type) {
+  const value = String(id || "");
+  if (value.startsWith("m_") || value.startsWith("s_") || value.startsWith("e_")) return "film";
+  if (/series|movie|drama/i.test(String(type || ""))) return "film";
+  return "anime";
+}
+
 function scoreValue(score) {
   if (!score) return "";
   if (typeof score === "object") return score.value || "";
@@ -124,7 +165,10 @@ function statusRibbon(item, tab, isEpisode) {
   const status = String(item.status ?? "").trim().toLowerCase();
   let key = status;
   if (tab === "recent") key = "terbaru";
-  else if (!["completed", "ongoing", "failed"].includes(status)) {
+  else if (tab === "film" && (status === "completed" || !status)) {
+    const type = String(item.type || "").toLowerCase();
+    key = type === "series" ? "series" : type === "movie" ? "movie" : "anime";
+  } else if (!["completed", "ongoing", "failed", "series", "movie"].includes(status)) {
     if (tab === "schedule") key = "jadwal";
     else if (tab === "ongoing" || tab === "completed") key = tab;
     else if (isEpisode || item.episodeId) key = "episode";
@@ -136,23 +180,16 @@ function statusRibbon(item, tab, isEpisode) {
 function animeCard(item, options = {}) {
   const rawType = String(item.type || "");
   const isEpisode = /^Eps\b/i.test(rawType);
-  let href;
-
-  if (options.tab === "recent" && item.episodeId) {
-    href = `#/episode/${encodeURIComponent(item.episodeId)}`;
-  } else if (isEpisode) {
-    href = `#/episode/${encodeURIComponent(item.animeId)}`;
-  } else {
-    href = `#/anime/${encodeURIComponent(item.animeId)}`;
-  }
+  const href = mediaHref(item, options);
 
   const poster = posterUrl(item.poster);
   const typeLabel = isEpisode ? "TV" : rawType || "TV";
-  const typeClass = /movie/i.test(typeLabel) ? "movie" : "";
+  const typeClass = /movie|film/i.test(typeLabel) ? "movie" : "";
   let epLabel = item.status || item.releasedOn || typeLabel;
   if (options.tab === "schedule" && item.estimation) epLabel = item.estimation;
   else if (isEpisode) epLabel = rawType;
   else if (item.episodes) epLabel = `Eps ${item.episodes}`;
+  else if (item.year) epLabel = String(item.year);
   else if (typeClass === "movie") epLabel = "Movie";
   const meta = item.score
     ? `★ ${esc(scoreValue(item.score))}`
@@ -189,7 +226,7 @@ function trendRow(item, index = 0, isMovie = false) {
   const meta = item.score
     ? `★ ${esc(scoreValue(item.score))}`
     : esc(item.releaseDate || item.releasedOn || item.status || "");
-  return `<a class="trend-item" href="#/anime/${encodeURIComponent(item.animeId)}">
+  return `<a class="trend-item" href="${mediaHref(item, { media: item.animeId?.startsWith?.("m_") || item.animeId?.startsWith?.("s_") ? "film" : "" })}">
     ${isMovie ? "" : `<span class="trend-rank">${index + 1}</span>`}
     <span class="trend-thumb">${poster ? `<img loading="lazy" referrerpolicy="no-referrer" src="${poster}" alt="" onerror="this.remove()">` : ""}</span>
     <div class="trend-info">
@@ -478,13 +515,15 @@ function bindDownloads(downloadUrl) {
   paintFormats();
 }
 
-function genreChips(genres) {
+function genreChips(genres, film = false) {
   if (!Array.isArray(genres) || genres.length === 0) return "";
   return `<div class="genre-list">${genres
-    .map(
-      (genre) =>
-        `<a class="genre-chip" href="#/genre/${encodeURIComponent(genre.genreId)}">${esc(genre.title)}</a>`
-    )
+    .map((genre) => {
+      const href = film
+        ? `#/film?genre=${encodeURIComponent(genre.genreId)}`
+        : `#/genre/${encodeURIComponent(genre.genreId)}`;
+      return `<a class="genre-chip" href="${href}">${esc(genre.title)}</a>`;
+    })
     .join("")}</div>`;
 }
 
@@ -530,12 +569,31 @@ function sectionFor(params) {
 function renderMenuNav(route) {
   const active = ["/", "/home"].includes(route.path) ? sectionFor(route.params).key
     : route.path === "/schedule" ? "schedule" : null;
-  menuNav.innerHTML = sections.map(({ key, title, icon, menuTitle, menuIcon }) => {
+  const filmActive = route.path.startsWith("/film") ? route.params.get("type") || "latest" : null;
+  const animeLinks = sections.map(({ key, title, icon, menuTitle, menuIcon }) => {
     const href = key === "recent" ? "#/" : key === "schedule" ? "#/schedule" : `#/?tab=${key}`;
     return `<a class="menu-link" href="${href}" ${active === key ? 'aria-current="page"' : ""}>
       ${uiIcon(menuIcon || icon)}${menuTitle || title}${uiIcon("chevronRight")}
     </a>`;
   }).join("");
+  const filmLinks = [
+    ["latest", "Film & Series", "film"],
+    ["movies", "Film", "playCircle"],
+    ["series", "Series", "list"],
+    ["drakor", "Drakor", "play"],
+    ["cdrama", "C-Drama", "film"],
+  ].map(([key, label, icon]) => {
+    const href = key === "latest" ? "#/film" : `#/film?type=${key}`;
+    const isActive =
+      filmActive === key ||
+      (key === "latest" &&
+        !route.params.get("type") &&
+        (route.path === "/film" || route.path.startsWith("/film/")));
+    return `<a class="menu-link" href="${href}" ${isActive ? 'aria-current="page"' : ""}>
+      ${uiIcon(icon)}${label}${uiIcon("chevronRight")}
+    </a>`;
+  }).join("");
+  menuNav.innerHTML = `${animeLinks}<div class="menu-divider" aria-hidden="true"></div>${filmLinks}`;
 }
 
 // Bagikan permintaan beranda yang sedang berjalan dengan menu kiri.
@@ -749,7 +807,11 @@ async function renderHome(token, params) {
 
 async function renderHero(heroEl, heroItems, token) {
   const detailResults = await Promise.allSettled(
-    heroItems.map((item) => api(`/anime/${encodeURIComponent(item.animeId)}`))
+    heroItems.map((item) => {
+      const id = String(item.animeId || "");
+      const base = /^(m|s)_/.test(id) ? "/film/detail" : "/anime";
+      return api(`${base}/${encodeURIComponent(id)}`);
+    })
   );
   if (token !== renderToken) return;
 
@@ -760,7 +822,7 @@ async function renderHero(heroEl, heroItems, token) {
     const rating = scoreValue(detail?.score) || scoreValue(item.score);
     const meta = [detail?.season || detail?.aired, detail?.type || item.type, detail?.status || item.status];
     const poster = posterUrl(item.poster || detail?.poster);
-    const href = `#/anime/${encodeURIComponent(item.animeId)}`;
+    const href = mediaHref(item, { media: /^(m|s)_/.test(String(item.animeId || "")) ? "film" : "" });
 
     return `<div class="hero-slide ${i === 0 ? "active" : ""}">
       ${poster ? `<a class="hero-banner" href="${href}" tabindex="-1" aria-label="Lihat detail ${esc(item.title)}">
@@ -803,6 +865,7 @@ async function renderSearch(token, params) {
     ? api(`/genres/${encodeURIComponent(genreId)}`)
     : api("/search", { q: query });
   const genresPromise = genreId ? fetchGenres().catch(() => []) : Promise.resolve([]);
+  const filmPromise = genreId ? Promise.resolve({ animeList: [] }) : api("/film/search", { q: query }).catch(() => ({ animeList: [] }));
 
   app.innerHTML = `
     <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Pencarian</span></div>
@@ -810,7 +873,7 @@ async function renderSearch(token, params) {
     ${skeletonGrid(10)}
   `;
 
-  const [data, genres] = await Promise.all([dataPromise, genresPromise]);
+  const [data, genres, filmData] = await Promise.all([dataPromise, genresPromise, filmPromise]);
   if (token !== renderToken) return;
 
   let list = data.animeList || [];
@@ -820,6 +883,9 @@ async function renderSearch(token, params) {
     const needle = query.toLowerCase();
     list = list.filter((item) => String(item.title || "").toLowerCase().includes(needle));
   }
+  const filmList = (filmData?.animeList || []).filter(
+    (item) => !list.some((anime) => anime.animeId === item.animeId || anime.title === item.title)
+  );
 
   const heading = genreTitle
     ? `Hasil untuk “${query}” • ${genreTitle}`
@@ -828,14 +894,26 @@ async function renderSearch(token, params) {
     <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Pencarian</span></div>
     <div class="section-bar">
       <h2>${esc(heading)}</h2>
-      <span class="pill">${list.length} hasil</span>
+      <span class="pill">${list.length + filmList.length} hasil</span>
     </div>
-    ${list.length ? cardGrid(list) : `<div class="panel empty-search" role="status">
+    ${
+      list.length || filmList.length
+        ? `${
+            list.length
+              ? `<h3 class="search-group-title">Anime</h3>${cardGrid(list)}`
+              : ""
+          }${
+            filmList.length
+              ? `<h3 class="search-group-title">Film & Series</h3>${cardGrid(filmList, { media: "film", tab: "film" })}`
+              : ""
+          }`
+        : `<div class="panel empty-search" role="status">
       ${uiIcon("search")}<strong>Anime tidak ditemukan</strong>
       <p>Coba gunakan sebagian judul atau periksa ejaannya.</p>
       <button type="button" class="btn btn-primary" id="edit-search">Ubah pencarian</button>
       ${genreId ? `<a class="btn" href="#/search?q=${encodeURIComponent(query)}">Cari di semua genre</a>` : ""}
-    </div>`}
+    </div>`
+    }
   `;
   document.getElementById("edit-search")?.addEventListener("click", () => {
     searchInput.focus();
@@ -854,7 +932,13 @@ async function renderGenre(token, genreId) {
 
   let genreList = data.genreList || [];
   if (!genreList.some((genre) => genre.genreId === genreId)) {
-    genreList = await fetchGenres().catch(() => genreList);
+    const backupGenres = genreId.startsWith("x:")
+      ? await api("/genres", { src: "backup" }).then((d) => d.genreList || []).catch(() => [])
+      : [];
+    genreList = [...genreList, ...backupGenres];
+    if (!genreList.some((genre) => genre.genreId === genreId)) {
+      genreList = await fetchGenres().catch(() => genreList);
+    }
     if (token !== renderToken) return;
   }
   const title =
@@ -867,35 +951,267 @@ async function renderGenre(token, genreId) {
   `;
 }
 
-async function renderAnime(token, animeId) {
+const filmTypes = [
+  { key: "latest", label: "Terbaru", icon: "flame" },
+  { key: "movies", label: "Film", icon: "film" },
+  { key: "series", label: "Series", icon: "list" },
+  { key: "drakor", label: "Drakor", icon: "playCircle" },
+  { key: "cdrama", label: "C-Drama", icon: "play" },
+];
+
+async function renderFilm(token, params) {
+  const type = filmTypes.some((item) => item.key === params.get("type"))
+    ? params.get("type")
+    : "latest";
+  const genre = (params.get("genre") || "").trim();
+  const page = Math.max(1, Number(params.get("page") || 1) || 1);
+  const activeMeta = filmTypes.find((item) => item.key === type) || filmTypes[0];
+  const title = genre
+    ? `Genre: ${genre.replace(/-/g, " ")}`
+    : activeMeta.key === "latest"
+      ? "Film & Series Terbaru"
+      : activeMeta.label;
+
   app.innerHTML = `
-    <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Memuat anime...</span></div>
-    <div class="panel"><div class="loading"><span class="spinner"></span> Memuat detail anime...</div></div>
+    <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Film & Series</span></div>
+    <div class="section-bar">
+      <h2>${esc(title)}</h2>
+      <div class="section-tabs film-tabs">
+        ${filmTypes
+          .map(
+            (item) =>
+              `<a class="section-tab ${item.key === type && !genre ? "active" : ""}" ${item.key === type && !genre ? 'aria-current="page"' : ""} href="${item.key === "latest" ? "#/film" : `#/film?type=${item.key}`}">${uiIcon(item.icon)}<span>${item.label}</span></a>`
+          )
+          .join("")}
+      </div>
+    </div>
+    ${skeletonGrid(10)}
   `;
 
-  const data = await api(`/anime/${encodeURIComponent(animeId)}`);
+  const data = await api("/film/list", { type, page, genre });
   if (token !== renderToken) return;
 
+  const list = data.animeList || [];
+  const pageQuery = (nextPage) => {
+    const qs = new URLSearchParams();
+    if (type !== "latest") qs.set("type", type);
+    if (genre) qs.set("genre", genre);
+    if (nextPage > 1) qs.set("page", String(nextPage));
+    const query = qs.toString();
+    return `#/film${query ? `?${query}` : ""}`;
+  };
+
+  app.innerHTML = `
+    <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Film & Series</span></div>
+    <div class="section-bar">
+      <h2>${esc(title)} <span class="pill">${list.length} judul</span></h2>
+      <div class="section-tabs film-tabs">
+        ${filmTypes
+          .map(
+            (item) =>
+              `<a class="section-tab ${item.key === type && !genre ? "active" : ""}" ${item.key === type && !genre ? 'aria-current="page"' : ""} href="${item.key === "latest" ? "#/film" : `#/film?type=${item.key}`}">${uiIcon(item.icon)}<span>${item.label}</span></a>`
+          )
+          .join("")}
+      </div>
+    </div>
+    ${
+      list.length
+        ? cardGrid(list, { media: "film", tab: "film" })
+        : `<div class="panel empty-search" role="status">${uiIcon("film")}<strong>Belum ada judul di kategori ini</strong><p>Coba kategori lain atau gunakan pencarian.</p></div>`
+    }
+    ${
+      page > 1 || data.hasNext
+        ? `<nav class="pager" aria-label="Halaman katalog film">
+            ${page > 1 ? `<a class="btn" href="${pageQuery(page - 1)}">${uiIcon("chevronLeft")} Sebelumnya</a>` : ""}
+            <span class="pill">Halaman ${page}</span>
+            ${data.hasNext ? `<a class="btn btn-primary" href="${pageQuery(page + 1)}">Berikutnya ${uiIcon("chevronRight")}</a>` : ""}
+          </nav>`
+        : ""
+    }
+  `;
+}
+
+async function renderFilmWatch(token, id) {
+  app.innerHTML = `<div class="panel"><div class="loading"><span class="spinner"></span> Memuat...</div></div>`;
+  const data = await api(`/film/detail/${encodeURIComponent(id)}`);
+  if (token !== renderToken) return;
+
+  if (data.filmKind === "series") {
+    await renderAnime(token, id);
+    return;
+  }
+
+  const watchId = data.watchId || id;
+  const episodeData = await api(`/film/episode/${encodeURIComponent(watchId)}`);
+  if (token !== renderToken) return;
+
+  const qualities = (episodeData.server?.qualities || [])
+    .map((quality) => ({
+      ...quality,
+      serverList: (quality.serverList || []).filter((server) => server?.serverId),
+    }))
+    .filter((quality) => quality.serverList.length > 0);
+  const allServers = qualities.flatMap((quality) => quality.serverList || []);
+  const picked = await chooseInitialStream(allServers, episodeData.defaultStreamingUrl, token);
+  if (token !== renderToken) return;
+  const initialUrl = picked?.url || "";
+  const activeServerId = picked?.serverId || "";
+  const initialQualityIndex = 0;
+
+  app.innerHTML = `
+    <div class="crumbs">
+      <a href="#/film">Film & Series</a><span>/</span>
+      <a href="#/film/watch/${encodeURIComponent(id)}">${esc(data.title)}</a><span>/</span>
+      <span>Tonton</span>
+    </div>
+    <div class="episode-layout">
+      <div class="episode-main">
+        <div class="ep-head">
+          <h1>${esc(data.title)}</h1>
+          <p>${[data.type, data.aired, data.duration, data.country].filter(Boolean).map(esc).join(" • ")}</p>
+        </div>
+
+        <section class="panel player-panel">
+          <div class="player-wrap">
+            <iframe
+              id="player"
+              title="${esc(data.title)}"
+              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              referrerpolicy="no-referrer"
+            ></iframe>
+            <div class="player-loading" id="player-loading" hidden><span class="spinner"></span>&nbsp;Memuat player...</div>
+          </div>
+          <div class="player-actions">
+            <a class="btn btn-primary" id="open-new-tab" href="${initialUrl || "#"}" target="_blank" rel="noopener noreferrer">Buka di Tab Baru</a>
+            <button class="btn" id="reload-player" type="button">Muat Ulang Player</button>
+          </div>
+          ${
+            qualities.length
+              ? `<div class="source-picker" id="source-picker">
+                  <div class="picker-row">
+                    <span class="picker-label">Resolusi</span>
+                    <div class="picker-chips" role="group" aria-label="Pilih resolusi">
+                      ${qualities
+                        .map(
+                          (quality, index) =>
+                            `<button class="pick-chip quality-chip ${index === 0 ? "active" : ""}" type="button" data-quality-index="${index}" aria-pressed="${index === 0}">${esc(qualityName(quality.title))}</button>`
+                        )
+                        .join("")}
+                    </div>
+                  </div>
+                  <div class="picker-row">
+                    <span class="picker-label">Server</span>
+                    <div class="picker-chips" id="server-chips" role="group" aria-label="Pilih server">
+                      ${(qualities[initialQualityIndex]?.serverList || [])
+                        .map(
+                          (server) =>
+                            `<button class="pick-chip server-chip ${server.serverId === activeServerId ? "active" : ""}" type="button" data-server-id="${esc(server.serverId)}" aria-pressed="${server.serverId === activeServerId}">${esc(server.title || "Server")}</button>`
+                        )
+                        .join("")}
+                    </div>
+                  </div>
+                  <p class="picker-note">Ganti server bila video tidak berputar.</p>
+                </div>`
+              : ""
+          }
+        </section>
+
+        <section class="panel">
+          <h2>Link Download</h2>
+          ${downloadsHtml(episodeData.downloadUrl)}
+        </section>
+
+        ${
+          (data.synopsis?.paragraphs || []).length
+            ? `<section class="panel">
+                <h2>Sinopsis</h2>
+                <div class="synopsis">${data.synopsis.paragraphs.map((p) => `<p>${esc(p)}</p>`).join("")}</div>
+              </section>`
+            : ""
+        }
+      </div>
+
+      <aside class="episode-side">
+        <div class="side-panel">
+          <div class="side-head">Info Film</div>
+          <div class="side-anime">
+            <a href="#/film/watch/${encodeURIComponent(id)}">
+              ${posterUrl(data.poster) ? `<img src="${posterUrl(data.poster)}" alt="${esc(data.title)}" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+            </a>
+            <div class="side-anime-info">
+              <a href="#/film/watch/${encodeURIComponent(id)}"><strong>${esc(data.title)}</strong></a>
+              <p>${[data.status, data.type].filter(Boolean).map(esc).join(" • ")}</p>
+              ${data.score ? `<p class="side-score">★ ${esc(scoreValue(data.score))}</p>` : ""}
+              <p><a href="#/film/watch/${encodeURIComponent(id)}" style="color:var(--accent)">Lihat detail film →</a></p>
+            </div>
+          </div>
+        </div>
+        ${
+          (data.genreList || []).length
+            ? `<div class="side-panel">
+                <div class="side-head">Genre</div>
+                ${genreChips(data.genreList, true)}
+              </div>`
+            : ""
+        }
+      </aside>
+    </div>
+  `;
+
+  bindEpisodePlayer({
+    token,
+    qualities,
+    initialUrl,
+    initialQualityIndex,
+    activeServerId,
+  });
+  bindDownloads(episodeData.downloadUrl);
+}
+
+async function renderAnime(token, animeId) {
+  const isFilm = /^(m|s)_/.test(String(animeId));
+  app.innerHTML = `
+    <div class="crumbs">${isFilm ? `<a href="#/film">Film & Series</a>` : `<a href="#/">Beranda</a>`}<span>/</span><span>Memuat...</span></div>
+    <div class="panel"><div class="loading"><span class="spinner"></span> Memuat detail...</div></div>
+  `;
+
+  const data = await api(`${isFilm ? "/film/detail" : "/anime"}/${encodeURIComponent(animeId)}`);
+  if (token !== renderToken) return;
+
+  const filmDetail = isFilm || data.filmKind;
   const episodes = Array.isArray(data.episodeList) ? data.episodeList : [];
   const batches = Array.isArray(data.batchList) ? data.batchList : [];
   const paragraphs = data.synopsis?.paragraphs || [];
   const synopsis = paragraphs.join("\n").trim();
   const score = scoreValue(data.score);
+  const watchPath = filmDetail ? `#/film/episode/${encodeURIComponent(data.watchId || animeId)}` : "";
+  const detailPath = filmDetail ? `#/film/watch/${encodeURIComponent(animeId)}` : `#/anime/${encodeURIComponent(animeId)}`;
 
-  const metaRows = [
-    ["Studio", data.studios],
-    ["Produser", data.producers],
-    ["Musim", data.season],
-    ["Durasi", data.duration],
-    ["Sumber", data.source],
-    ["Tayang", data.aired],
-    ["Total Episode", data.episodes],
-    ["Judul Jepang", data.english && data.japanese],
-  ].filter(([, value]) => value);
+  const metaRows = filmDetail
+    ? [
+        ["Negara", data.country],
+        ["Sutradara", data.director],
+        ["Pemeran", data.casts],
+        ["Kualitas", data.quality],
+        ["Durasi", data.duration],
+        ["Tahun", data.year || data.aired],
+        ["Total Episode", data.episodes],
+      ].filter(([, value]) => value)
+    : [
+        ["Studio", data.studios],
+        ["Produser", data.producers],
+        ["Musim", data.season],
+        ["Durasi", data.duration],
+        ["Sumber", data.source],
+        ["Tayang", data.aired],
+        ["Total Episode", data.episodes],
+        ["Judul Jepang", data.english && data.japanese],
+      ].filter(([, value]) => value);
 
   app.innerHTML = `
     <div class="crumbs">
-      <a href="#/">Beranda</a><span>/</span><span>${esc(data.title)}</span>
+      ${filmDetail ? `<a href="#/film">Film & Series</a>` : `<a href="#/">Beranda</a>`}<span>/</span>
+      ${filmDetail && data.filmKind === "series" ? `<a href="${detailPath}">${esc(data.title)}</a>` : `<span>${esc(data.title)}</span>`}
     </div>
 
     <section class="detail-head">
@@ -910,12 +1226,18 @@ async function renderAnime(token, animeId) {
           ${data.type ? `<span class="pill">${esc(data.type)}</span>` : ""}
           ${score ? `<span class="pill">★ ${esc(score)}</span>` : ""}
         </div>
-        ${episodes.length ? `<button class="btn btn-primary" id="jump-episodes" type="button">${uiIcon("list")} Pilih Episode</button>` : ""}
+        ${
+          data.watchId
+            ? `<a class="btn btn-primary" href="${watchPath}">${uiIcon("play")} Tonton Sekarang</a>`
+            : episodes.length
+              ? `<button class="btn btn-primary" id="jump-episodes" type="button">${uiIcon("list")} Pilih Episode</button>`
+              : ""
+        }
       </div>
       <div class="detail-body">
         ${metaRows.length ? `<ul class="meta-list">${metaRows.map(([k, v]) => `<li><span>${esc(k)}:</span> ${esc(v)}</li>`).join("")}</ul>` : ""}
         ${synopsis ? `<div class="synopsis">${synopsis.split("\n").filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join("")}</div>` : ""}
-        ${genreChips(data.genreList)}
+        ${genreChips(data.genreList, Boolean(filmDetail))}
       </div>
     </section>
 
@@ -957,7 +1279,7 @@ async function renderAnime(token, animeId) {
   `;
 
   if (episodes.length) {
-    document.getElementById("jump-episodes").addEventListener("click", () => {
+    document.getElementById("jump-episodes")?.addEventListener("click", () => {
       const panel = app.querySelector(".ep-panel");
       panel.focus({ preventScroll: true });
       panel.scrollIntoView({ block: "start" });
@@ -978,7 +1300,8 @@ async function renderAnime(token, animeId) {
         ? ordered
             .map((ep) => {
               const num = episodeNumber(ep.title);
-              return `<a class="ep-chip" href="#/episode/${encodeURIComponent(ep.episodeId)}" title="Eps ${esc(num)}" aria-label="Episode ${esc(num)}"><span class="ep-chip-k">EPS</span><span class="ep-chip-n">${esc(num)}</span></a>`;
+              const epPrefix = /^(m|e)_/.test(String(ep.episodeId)) || filmDetail ? "#/film/episode/" : "#/episode/";
+              return `<a class="ep-chip" href="${epPrefix}${encodeURIComponent(ep.episodeId)}" title="Eps ${esc(num)}" aria-label="Episode ${esc(num)}"><span class="ep-chip-k">EPS</span><span class="ep-chip-n">${esc(num)}</span></a>`;
             })
             .join("")
         : `<p class="empty-note">Episode tidak ditemukan. Coba angka lain.</p>`;
@@ -1031,10 +1354,20 @@ function setPlayerSource(src) {
 function serverPriority(server) {
   const title = String(server.title || "").toLowerCase();
   if (title.includes("blogspot")) return 100;
+  if (title.includes("google drive") || title.includes("gdrive")) return 96;
+  if (title.includes("vidmoly")) return 92;
+  if (title.includes("firestream")) return 88;
+  if (title.includes("voe")) return 84;
+  if (title.includes("frstream")) return 80;
   if (title.includes("wibufile") || title.includes("premium")) return 80;
+  if (title.includes("peeplayer")) return 76;
+  if (title.includes("p2p")) return 72;
+  if (title.includes("cast")) return 68;
+  if (title.includes("hydrax")) return 64;
   if (title.includes("mega")) return 40;
   if (title.includes("vidhide")) return 30;
   if (title.includes("nakama") || title.includes("pixeldrain")) return 20;
+  if (title.includes("byse")) return 6;
   if (title.includes("filedon") || title.includes("vip")) return 5;
   return 10;
 }
@@ -1059,6 +1392,15 @@ function isDirectOrKnownGoodUrl(url) {
     return (
       host === "blogger.com" ||
       host.endsWith(".blogger.com") ||
+      host.includes("vidmoly") ||
+      host.includes("firestream") ||
+      host.includes("firefreestream") ||
+      host.includes("voe.sx") ||
+      host.includes("frstream") ||
+      host.includes("peeplayer") ||
+      host.includes("drive.google") ||
+      host === "streamtape.to" ||
+      host === "listeamed.net" ||
       /\.mp4$/i.test(u.pathname) ||
       /\.m3u8$/i.test(u.pathname)
     );
@@ -1096,194 +1438,7 @@ async function chooseInitialStream(servers, fallbackUrl, token) {
     : null;
 }
 
-async function renderEpisode(token, episodeId) {
-  app.innerHTML = `<div class="panel"><div class="loading"><span class="spinner"></span> Memuat episode...</div></div>`;
-
-  const data = await api(`/episode/${encodeURIComponent(episodeId)}`);
-  if (token !== renderToken) return;
-
-  const qualities = (data.server?.qualities || [])
-    .map((quality) => ({
-      ...quality,
-      serverList: (quality.serverList || []).filter((server) => server?.serverId),
-    }))
-    .filter((quality) => quality.serverList.length > 0);
-  const allServers = qualities.flatMap((quality) => quality.serverList || []);
-  const synopsis = (data.synopsis?.paragraphs || []).join("\n").trim();
-
-  // Pilih server default yang benar-benar playable (hindari sametv 403, Mega mati, dll).
-  const picked = await chooseInitialStream(allServers, data.defaultStreamingUrl, token);
-  if (token !== renderToken) return;
-  const initialUrl = picked?.url || "";
-  const activeServerId = picked?.serverId || "";
-  const initialQualityIndex = Math.max(
-    0,
-    qualities.findIndex((quality) =>
-      (quality.serverList || []).some((server) => server.serverId === activeServerId)
-    )
-  );
-
-  let animeData = null;
-  if (data.animeId) {
-    try {
-      animeData = await api(`/anime/${encodeURIComponent(data.animeId)}`);
-    } catch {
-      animeData = null;
-    }
-    if (token !== renderToken) return;
-  }
-  const allEpisodes = Array.isArray(animeData?.episodeList) ? animeData.episodeList : [];
-  const animePoster = posterUrl(animeData?.poster || data.poster);
-
-  app.innerHTML = `
-    <div class="crumbs">
-      <a href="#/">Beranda</a><span>/</span>
-      ${
-        data.animeId
-          ? `<a href="#/anime/${encodeURIComponent(data.animeId)}">${esc(animeData?.title || data.animeId.replace(/-/g, " "))}</a><span>/</span>`
-          : ""
-      }
-      <span>${esc(data.title)}</span>
-    </div>
-
-    <div class="episode-layout">
-      <div class="episode-main">
-        <div class="ep-head">
-          <h1>${esc(data.title)}</h1>
-          ${data.releasedOn ? `<p>Dirilis ${esc(data.releasedOn)}</p>` : ""}
-        </div>
-
-        <section class="panel player-panel">
-          <div class="player-wrap">
-            <iframe
-              id="player"
-              title="${esc(data.title)}"
-              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-              referrerpolicy="no-referrer"
-            ></iframe>
-            <div class="player-loading" id="player-loading" hidden><span class="spinner"></span>&nbsp;Memuat player...</div>
-          </div>
-          <div class="player-actions">
-            <a class="btn btn-primary" id="open-new-tab" href="${initialUrl || "#"}" target="_blank" rel="noopener noreferrer">Buka di Tab Baru</a>
-            <button class="btn" id="reload-player" type="button">Muat Ulang Player</button>
-          </div>
-
-          ${
-            qualities.length
-              ? `<div class="source-picker" id="source-picker">
-                  <div class="picker-row">
-                    <span class="picker-label">Resolusi</span>
-                    <div class="picker-chips" role="group" aria-label="Pilih resolusi">
-                      ${qualities
-                        .map(
-                          (quality, index) =>
-                            `<button class="pick-chip quality-chip ${index === initialQualityIndex ? "active" : ""}" type="button" data-quality-index="${index}" aria-pressed="${index === initialQualityIndex}">${esc(qualityName(quality.title))}</button>`
-                        )
-                        .join("")}
-                    </div>
-                  </div>
-                  <div class="picker-row">
-                    <span class="picker-label">Server</span>
-                    <div class="picker-chips" id="server-chips" role="group" aria-label="Pilih server">
-                      ${(qualities[initialQualityIndex]?.serverList || [])
-                        .map(
-                          (server) =>
-                            `<button class="pick-chip server-chip ${server.serverId === activeServerId ? "active" : ""}" type="button" data-server-id="${esc(server.serverId)}" aria-pressed="${server.serverId === activeServerId}">${esc(server.title || "Server")}</button>`
-                        )
-                        .join("")}
-                    </div>
-                  </div>
-                  <p class="picker-note">Ganti server bila video tidak berputar.</p>
-                </div>`
-              : ""
-          }
-        </section>
-
-        <nav class="ep-nav" aria-label="Navigasi episode">
-          ${
-            data.hasPrevEpisode && data.prevEpisode
-              ? `<a href="#/episode/${encodeURIComponent(data.prevEpisode.episodeId)}">
-                  <span class="ep-nav-dir">${uiIcon("chevronLeft")} Sebelumnya</span>
-                  <strong>${esc(navEpisodeLabel(data.prevEpisode, allEpisodes))}</strong>
-                </a>`
-              : `<a class="disabled" aria-disabled="true">
-                  <span class="ep-nav-dir">${uiIcon("chevronLeft")} Sebelumnya</span>
-                  <strong>Tidak tersedia</strong>
-                </a>`
-          }
-          ${
-            data.hasNextEpisode && data.nextEpisode
-              ? `<a href="#/episode/${encodeURIComponent(data.nextEpisode.episodeId)}">
-                  <span class="ep-nav-dir">Berikutnya ${uiIcon("chevronRight")}</span>
-                  <strong>${esc(navEpisodeLabel(data.nextEpisode, allEpisodes))}</strong>
-                </a>`
-              : `<a class="disabled" aria-disabled="true">
-                  <span class="ep-nav-dir">Berikutnya ${uiIcon("chevronRight")}</span>
-                  <strong>Belum tersedia</strong>
-                </a>`
-          }
-        </nav>
-
-        <section class="panel">
-          <h2>Link Download</h2>
-          ${downloadsHtml(data.downloadUrl)}
-        </section>
-
-        ${
-          synopsis
-            ? `<section class="panel">
-                <h2>Sinopsis</h2>
-                <div class="synopsis">${synopsis.split("\n").filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join("")}</div>
-              </section>`
-            : ""
-        }
-      </div>
-
-      <aside class="episode-side">
-        ${
-          animeData || data.animeId
-            ? `<div class="side-panel">
-                <div class="side-head">Info Anime</div>
-                <div class="side-anime">
-                  <a href="#/anime/${encodeURIComponent(data.animeId)}">
-                    ${animePoster ? `<img src="${animePoster}" alt="${esc(animeData?.title || data.title)}" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
-                  </a>
-                  <div class="side-anime-info">
-                    <a href="#/anime/${encodeURIComponent(data.animeId)}"><strong>${esc(animeData?.title || data.animeId.replace(/-/g, " "))}</strong></a>
-                    <p>${[animeData?.status, animeData?.type].filter(Boolean).map(esc).join(" • ")}</p>
-                    ${animeData?.score ? `<p class="side-score">★ ${esc(scoreValue(animeData.score))}</p>` : ""}
-                    <p><a href="#/anime/${encodeURIComponent(data.animeId)}" style="color:var(--accent)">Lihat semua episode →</a></p>
-                  </div>
-                </div>
-              </div>`
-            : ""
-        }
-        ${
-          allEpisodes.length
-            ? `<div class="side-panel side-ep-panel">
-                <div class="side-head">Daftar Episode <span>${allEpisodes.length}</span></div>
-                <div class="side-ep-tools">
-                  <label class="search-box">
-                    ${uiIcon("search")}
-                    <input id="side-ep-filter" type="search" placeholder="Cari episode..." aria-label="Cari episode" autocomplete="off" />
-                  </label>
-                </div>
-                <div class="side-ep-list" id="side-ep-list">
-                  ${allEpisodes
-                    .map((ep) => {
-                      const current = ep.episodeId === episodeId;
-                      const num = episodeNumber(ep.title);
-                      return `<a class="side-ep-link ${current ? "current" : ""}" ${current ? 'aria-current="page"' : ""} href="#/episode/${encodeURIComponent(ep.episodeId)}" title="Eps ${esc(num)}">${esc(num)}</a>`;
-                    })
-                    .join("")}
-                </div>
-              </div>`
-            : ""
-        }
-      </aside>
-    </div>
-  `;
-
+function bindEpisodePlayer({ token, qualities, initialUrl, initialQualityIndex, activeServerId }) {
   const reloadBtn = document.getElementById("reload-player");
   if (reloadBtn) {
     reloadBtn.addEventListener("click", () => {
@@ -1378,6 +1533,229 @@ async function renderEpisode(token, episodeId) {
     });
   }
 
+  if (initialUrl) {
+    setPlayerSource(initialUrl);
+  } else if (picker) {
+    const list = qualities[initialQualityIndex]?.serverList || [];
+    const best = [...list].sort((a, b) => serverPriority(b) - serverPriority(a))[0];
+    const serverWrap = document.getElementById("server-chips");
+    const bestBtn = serverWrap
+      ? Array.from(serverWrap.children).find((btn) => btn.dataset.serverId === best?.serverId)
+      : null;
+    if (bestBtn) bestBtn.click();
+  }
+}
+
+async function renderEpisode(token, episodeId) {
+  const filmMode = getRoute().path.startsWith("/film/episode/") || /^(m|e)_/.test(String(episodeId));
+  app.innerHTML = `<div class="panel"><div class="loading"><span class="spinner"></span> Memuat episode...</div></div>`;
+
+  const data = await api(`${filmMode ? "/film/episode" : "/episode"}/${encodeURIComponent(episodeId)}`);
+  if (token !== renderToken) return;
+  const isFilm = filmMode || /^(m|s)_/.test(String(data.animeId || ""));
+
+  const qualities = (data.server?.qualities || [])
+    .map((quality) => ({
+      ...quality,
+      serverList: (quality.serverList || []).filter((server) => server?.serverId),
+    }))
+    .filter((quality) => quality.serverList.length > 0);
+  const allServers = qualities.flatMap((quality) => quality.serverList || []);
+  const synopsis = (data.synopsis?.paragraphs || []).join("\n").trim();
+
+  // Pilih server default yang benar-benar playable (hindari sametv 403, Mega mati, dll).
+  const picked = await chooseInitialStream(allServers, data.defaultStreamingUrl, token);
+  if (token !== renderToken) return;
+  const initialUrl = picked?.url || "";
+  const activeServerId = picked?.serverId || "";
+  const initialQualityIndex = Math.max(
+    0,
+    qualities.findIndex((quality) =>
+      (quality.serverList || []).some((server) => server.serverId === activeServerId)
+    )
+  );
+
+  let animeData = null;
+  const mediaBase = isFilm ? "/film/detail" : "/anime";
+  if (data.animeId) {
+    try {
+      animeData = await api(`${mediaBase}/${encodeURIComponent(data.animeId)}`);
+    } catch {
+      animeData = null;
+    }
+    if (token !== renderToken) return;
+  }
+  const allEpisodes = Array.isArray(animeData?.episodeList)
+    ? animeData.episodeList
+    : Array.isArray(data.episodeList)
+      ? data.episodeList
+      : [];
+  const animePoster = posterUrl(animeData?.poster || data.poster);
+  const detailHash = (id) => `${isFilm ? "#/film/watch/" : "#/anime/"}${encodeURIComponent(id)}`;
+  const episodeHash = (id) => `${isFilm ? "#/film/episode/" : "#/episode/"}${encodeURIComponent(id)}`;
+  const mediaLabel = isFilm
+    ? animeData?.filmKind === "movie" || animeData?.type === "Movie" || data.type === "Movie"
+      ? "Info Film"
+      : "Info Series"
+    : "Info Anime";
+
+  app.innerHTML = `
+    <div class="crumbs">
+      <a href="${isFilm ? "#/film" : "#/"}">${isFilm ? "Film & Series" : "Beranda"}</a><span>/</span>
+      ${
+        data.animeId
+          ? `<a href="${detailHash(data.animeId)}">${esc(animeData?.title || data.title)}</a><span>/</span>`
+          : ""
+      }
+      <span>${esc(data.title)}</span>
+    </div>
+
+    <div class="episode-layout">
+      <div class="episode-main">
+        <div class="ep-head">
+          <h1>${esc(data.title)}</h1>
+          ${data.releasedOn ? `<p>Dirilis ${esc(data.releasedOn)}</p>` : ""}
+        </div>
+
+        <section class="panel player-panel">
+          <div class="player-wrap">
+            <iframe
+              id="player"
+              title="${esc(data.title)}"
+              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              referrerpolicy="no-referrer"
+            ></iframe>
+            <div class="player-loading" id="player-loading" hidden><span class="spinner"></span>&nbsp;Memuat player...</div>
+          </div>
+          <div class="player-actions">
+            <a class="btn btn-primary" id="open-new-tab" href="${initialUrl || "#"}" target="_blank" rel="noopener noreferrer">Buka di Tab Baru</a>
+            <button class="btn" id="reload-player" type="button">Muat Ulang Player</button>
+          </div>
+
+          ${
+            qualities.length
+              ? `<div class="source-picker" id="source-picker">
+                  <div class="picker-row">
+                    <span class="picker-label">Resolusi</span>
+                    <div class="picker-chips" role="group" aria-label="Pilih resolusi">
+                      ${qualities
+                        .map(
+                          (quality, index) =>
+                            `<button class="pick-chip quality-chip ${index === initialQualityIndex ? "active" : ""}" type="button" data-quality-index="${index}" aria-pressed="${index === initialQualityIndex}">${esc(qualityName(quality.title))}</button>`
+                        )
+                        .join("")}
+                    </div>
+                  </div>
+                  <div class="picker-row">
+                    <span class="picker-label">Server</span>
+                    <div class="picker-chips" id="server-chips" role="group" aria-label="Pilih server">
+                      ${(qualities[initialQualityIndex]?.serverList || [])
+                        .map(
+                          (server) =>
+                            `<button class="pick-chip server-chip ${server.serverId === activeServerId ? "active" : ""}" type="button" data-server-id="${esc(server.serverId)}" aria-pressed="${server.serverId === activeServerId}">${esc(server.title || "Server")}</button>`
+                        )
+                        .join("")}
+                    </div>
+                  </div>
+                  <p class="picker-note">Ganti server bila video tidak berputar.</p>
+                </div>`
+              : ""
+          }
+        </section>
+
+        <nav class="ep-nav" aria-label="Navigasi episode">
+          ${
+            data.hasPrevEpisode && data.prevEpisode
+              ? `<a href="${episodeHash(data.prevEpisode.episodeId)}">
+                  <span class="ep-nav-dir">${uiIcon("chevronLeft")} Sebelumnya</span>
+                  <strong>${esc(navEpisodeLabel(data.prevEpisode, allEpisodes))}</strong>
+                </a>`
+              : `<a class="disabled" aria-disabled="true">
+                  <span class="ep-nav-dir">${uiIcon("chevronLeft")} Sebelumnya</span>
+                  <strong>Tidak tersedia</strong>
+                </a>`
+          }
+          ${
+            data.hasNextEpisode && data.nextEpisode
+              ? `<a href="${episodeHash(data.nextEpisode.episodeId)}">
+                  <span class="ep-nav-dir">Berikutnya ${uiIcon("chevronRight")}</span>
+                  <strong>${esc(navEpisodeLabel(data.nextEpisode, allEpisodes))}</strong>
+                </a>`
+              : `<a class="disabled" aria-disabled="true">
+                  <span class="ep-nav-dir">Berikutnya ${uiIcon("chevronRight")}</span>
+                  <strong>Belum tersedia</strong>
+                </a>`
+          }
+        </nav>
+
+        <section class="panel">
+          <h2>Link Download</h2>
+          ${downloadsHtml(data.downloadUrl)}
+        </section>
+
+        ${
+          synopsis
+            ? `<section class="panel">
+                <h2>Sinopsis</h2>
+                <div class="synopsis">${synopsis.split("\n").filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join("")}</div>
+              </section>`
+            : ""
+        }
+      </div>
+
+      <aside class="episode-side">
+        ${
+          animeData || data.animeId
+            ? `<div class="side-panel">
+                <div class="side-head">${mediaLabel}</div>
+                <div class="side-anime">
+                  <a href="${detailHash(data.animeId)}">
+                    ${animePoster ? `<img src="${animePoster}" alt="${esc(animeData?.title || data.title)}" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+                  </a>
+                  <div class="side-anime-info">
+                    <a href="${detailHash(data.animeId)}"><strong>${esc(animeData?.title || data.title)}</strong></a>
+                    <p>${[animeData?.status, animeData?.type].filter(Boolean).map(esc).join(" • ")}</p>
+                    ${animeData?.score ? `<p class="side-score">★ ${esc(scoreValue(animeData.score))}</p>` : ""}
+                    <p><a href="${detailHash(data.animeId)}" style="color:var(--accent)">${allEpisodes.length ? "Lihat semua episode →" : "Lihat detail →"}</a></p>
+                  </div>
+                </div>
+              </div>`
+            : ""
+        }
+        ${
+          allEpisodes.length
+            ? `<div class="side-panel side-ep-panel">
+                <div class="side-head">Daftar Episode <span>${allEpisodes.length}</span></div>
+                <div class="side-ep-tools">
+                  <label class="search-box">
+                    ${uiIcon("search")}
+                    <input id="side-ep-filter" type="search" placeholder="Cari episode..." aria-label="Cari episode" autocomplete="off" />
+                  </label>
+                </div>
+                <div class="side-ep-list" id="side-ep-list">
+                  ${allEpisodes
+                    .map((ep) => {
+                      const current = ep.episodeId === episodeId;
+                      const num = episodeNumber(ep.title);
+                      return `<a class="side-ep-link ${current ? "current" : ""}" ${current ? 'aria-current="page"' : ""} href="${episodeHash(ep.episodeId)}" title="Eps ${esc(num)}">${esc(num)}</a>`;
+                    })
+                    .join("")}
+                </div>
+              </div>`
+            : ""
+        }
+      </aside>
+    </div>
+  `;
+
+  bindEpisodePlayer({
+    token,
+    qualities,
+    initialUrl,
+    initialQualityIndex,
+    activeServerId,
+  });
+
   const sideList = document.getElementById("side-ep-list");
   const sideFilter = document.getElementById("side-ep-filter");
   if (sideList) {
@@ -1391,7 +1769,7 @@ async function renderEpisode(token, episodeId) {
             .map((ep) => {
               const current = ep.episodeId === episodeId;
               const num = episodeNumber(ep.title);
-              return `<a class="side-ep-link ${current ? "current" : ""}" ${current ? 'aria-current="page"' : ""} href="#/episode/${encodeURIComponent(ep.episodeId)}" title="Eps ${esc(num)}">${esc(num)}</a>`;
+              return `<a class="side-ep-link ${current ? "current" : ""}" ${current ? 'aria-current="page"' : ""} href="${episodeHash(ep.episodeId)}" title="Eps ${esc(num)}">${esc(num)}</a>`;
             })
             .join("")
         : `<p class="empty-note">Episode tidak ditemukan.</p>`;
@@ -1411,17 +1789,13 @@ async function renderEpisode(token, episodeId) {
   bindDownloads(data.downloadUrl);
 
   // Muat player utama, atau fallback ke server terbaik pada resolusi awal.
-  if (initialUrl) {
-    setPlayerSource(initialUrl);
-  } else if (picker) {
-    const list = qualities[initialQualityIndex]?.serverList || [];
-    const best = [...list].sort((a, b) => serverPriority(b) - serverPriority(a))[0];
-    const serverWrap = document.getElementById("server-chips");
-    const bestBtn = serverWrap
-      ? Array.from(serverWrap.children).find((btn) => btn.dataset.serverId === best?.serverId)
-      : null;
-    if (bestBtn) bestBtn.click();
-  }
+  bindEpisodePlayer({
+    token,
+    qualities,
+    initialUrl,
+    initialQualityIndex,
+    activeServerId,
+  });
 }
 
 async function renderBatch(token, batchId) {
@@ -1498,8 +1872,7 @@ async function handleRoute() {
     heroTimer = null;
   }
 
-  const currentHash = location.hash || "#/";
-  document.querySelector(".header-pill")?.classList.toggle("active", currentHash === "#/schedule");
+  document.querySelector(".header-pill")?.classList.toggle("active", route.path === "/schedule");
 
   searchInput.value = route.path === "/search" ? route.params.get("q") || "" : "";
   renderMenuNav(route);
@@ -1512,6 +1885,12 @@ async function handleRoute() {
       await renderHome(token, new URLSearchParams({ tab: "schedule" }));
     } else if (route.path === "/search") {
       await renderSearch(token, route.params);
+    } else if (route.path === "/film" || route.path === "/film/") {
+      await renderFilm(token, route.params);
+    } else if (route.path.startsWith("/film/episode/")) {
+      await renderEpisode(token, decodeURIComponent(route.path.slice("/film/episode/".length)));
+    } else if (route.path.startsWith("/film/watch/")) {
+      await renderFilmWatch(token, decodeURIComponent(route.path.slice("/film/watch/".length)));
     } else if (route.path.startsWith("/anime/")) {
       await renderAnime(token, decodeURIComponent(route.path.slice("/anime/".length)));
     } else if (route.path.startsWith("/episode/")) {
