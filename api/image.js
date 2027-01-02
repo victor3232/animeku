@@ -1,6 +1,12 @@
 // Vercel Serverless Function: proxy gambar internal aplikasi.
 // Hanya host gambar yang diizinkan yang dapat diteruskan.
 
+import {
+  extractCanonicalOrigin,
+  fetchDiscoveryResource,
+  originFromUrl,
+} from "../lib/discovery.js";
+
 const ALLOWED_HOSTS = new Set(
   [
     "aTAud3AuY29t",
@@ -31,11 +37,66 @@ const ALLOWED_HOSTS = new Set(
   ].map((value) => Buffer.from(value, "base64").toString("utf8"))
 );
 
+const DISCOVERY_SEEDS = [
+  "aHR0cHM6Ly92MTguYW5pbWFzdS5kb2c=",
+  "aHR0cHM6Ly93d3cuc2Fua2F2b2xsZXJlaS53ZWIuaWQ=",
+  "aHR0cHM6Ly9hbm9ib3kub3IuYXQ=",
+].map((value) => Buffer.from(value, "base64").toString("utf8"));
+
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+const DISCOVERY_TTL = 6 * 60 * 60 * 1000;
+const DISCOVERY_RETRY_TTL = 10 * 60 * 1000;
+let discoveredHosts = new Set();
+let discoveredExpires = 0;
+let discoveryPromise = null;
 
 function normalizeHost(hostname) {
   return String(hostname || "").toLowerCase().replace(/^www\./, "");
+}
+
+async function refreshDiscoveredHosts() {
+  if (discoveredHosts.size && discoveredExpires > Date.now()) return discoveredHosts;
+  if (discoveryPromise) return discoveryPromise;
+  discoveryPromise = (async () => {
+    const results = await Promise.allSettled(
+      DISCOVERY_SEEDS.map((seed) => fetchDiscoveryResource(`${seed}/`, 3500))
+    );
+    const hosts = new Set();
+    results.forEach((result, index) => {
+      if (result.status !== "fulfilled" || !result.value) return;
+      const page = result.value;
+      let origin = page.origin || originFromUrl(DISCOVERY_SEEDS[index], "");
+      if (page.ok) origin = extractCanonicalOrigin(page.text, origin) || origin;
+      const host = originFromUrl(origin, "");
+      if (!host) return;
+      try {
+        hosts.add(normalizeHost(new URL(host).hostname));
+      } catch {
+        // abaikan host tidak valid
+      }
+    });
+    if (hosts.size) {
+      discoveredHosts = hosts;
+      discoveredExpires = Date.now() + DISCOVERY_TTL;
+    } else {
+      discoveredExpires = Date.now() + DISCOVERY_RETRY_TTL;
+    }
+    return discoveredHosts;
+  })().finally(() => {
+    discoveryPromise = null;
+  });
+  return discoveryPromise;
+}
+
+async function isAllowedHost(hostname) {
+  const host = normalizeHost(hostname);
+  if (ALLOWED_HOSTS.has(host)) return true;
+  if ([...ALLOWED_HOSTS].some((allowed) => host.endsWith(`.${allowed}`))) return true;
+  if (!discoveredHosts.size || discoveredExpires <= Date.now()) {
+    await refreshDiscoveredHosts().catch(() => {});
+  }
+  return [...discoveredHosts].some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
 }
 
 function decodeTarget(value) {
@@ -44,7 +105,6 @@ function decodeTarget(value) {
     const url = new URL(raw);
     if (!/^https?:$/.test(url.protocol)) return null;
     if (url.username || url.password) return null;
-    if (!ALLOWED_HOSTS.has(normalizeHost(url.hostname))) return null;
     return url;
   } catch {
     return null;
@@ -55,7 +115,7 @@ export default async function handler(req, res) {
   try {
     const url = new URL(req.url, "http://localhost");
     const target = decodeTarget(url.searchParams.get("u") || "");
-    if (!target) {
+    if (!target || !(await isAllowedHost(target.hostname))) {
       return res.status(400).json({ status: "error", message: "Permintaan tidak valid." });
     }
 

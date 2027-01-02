@@ -4,6 +4,14 @@
 import { resolveFilmServer, isFilmPayload } from "../lib/film.js";
 import { routeDrakor } from "../lib/drakor.js";
 import { routeBackup, resolveBackupServer, isBackupPayload } from "../lib/anime-backup.js";
+import {
+  discoveryScriptUrls,
+  extractCanonicalOrigin,
+  fetchDiscoveryResource,
+  findDiscoveryBase,
+  normalizeDiscoveryBase,
+  originFromUrl,
+} from "../lib/discovery.js";
 
 const UPSTREAM_BASE = Buffer.from("aHR0cHM6Ly92MTguYW5pbWFzdS5kb2c=", "base64").toString(
   "utf8"
@@ -51,7 +59,131 @@ const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
 const CACHE_TTL = 120000;
+const DISCOVERY_TTL = 6 * 60 * 60 * 1000;
+const DISCOVERY_RETRY_TTL = 10 * 60 * 1000;
 const htmlCache = new Map();
+const PRIMARY_ORIGIN = originFromUrl(UPSTREAM_BASE, UPSTREAM_BASE);
+const DEFAULT_PRIMARY_CONTEXT = { base: UPSTREAM_BASE, origin: PRIMARY_ORIGIN };
+const FALLBACK_URL = (() => {
+  try {
+    return new URL(FALLBACK_BASE);
+  } catch {
+    return null;
+  }
+})();
+const FALLBACK_ORIGIN = FALLBACK_URL?.origin || "";
+const FALLBACK_PATH = (FALLBACK_URL?.pathname || "").replace(/\/+$/, "");
+const DEFAULT_FALLBACK_CONTEXT = { base: FALLBACK_BASE, origin: FALLBACK_ORIGIN };
+const FALLBACK_BASE_PATTERNS = [
+  /(?:window\.)?API_BASE\s*=\s*["'`]([^"'`]+)["'`]/i,
+  /["']?API_BASE["']?\s*[:=]\s*["'`]([^"'`]+)["'`]/i,
+  /BASE_URL\s*[:=]\s*["'`]([^"'`]+)["'`]/i,
+  /["']BASE_URL["']\s*:\s*["'`]([^"'`]+)["'`]/i,
+];
+let primaryContext = null;
+let primaryContextExpires = 0;
+let primaryDiscoveryAt = 0;
+let primaryDiscoveryPromise = null;
+let fallbackContext = null;
+let fallbackContextExpires = 0;
+let fallbackDiscoveryAt = 0;
+let fallbackDiscoveryPromise = null;
+
+function currentPrimaryContext() {
+  if (primaryContext && primaryContextExpires > Date.now()) return primaryContext;
+  return primaryContext || DEFAULT_PRIMARY_CONTEXT;
+}
+
+function currentFallbackContext() {
+  if (fallbackContext && fallbackContextExpires > Date.now()) return fallbackContext;
+  return fallbackContext || DEFAULT_FALLBACK_CONTEXT;
+}
+
+async function discoverPrimary() {
+  const page = await fetchDiscoveryResource(`${UPSTREAM_BASE}/`, 4500);
+  const finalOrigin = page.origin || PRIMARY_ORIGIN;
+  const origin = page.ok ? extractCanonicalOrigin(page.text, finalOrigin) : finalOrigin;
+  const base = normalizeDiscoveryBase(origin, UPSTREAM_BASE);
+  if (!base) throw new Error("Alamat sumber tidak ditemukan.");
+  return { base, origin };
+}
+
+async function discoverFallback() {
+  if (!FALLBACK_URL || !FALLBACK_ORIGIN) throw new Error("Alamat sumber tidak ditemukan.");
+  const page = await fetchDiscoveryResource(`${FALLBACK_ORIGIN}/`, 4500);
+  const finalOrigin = page.origin || FALLBACK_ORIGIN;
+  const origin = page.ok ? extractCanonicalOrigin(page.text, finalOrigin) : finalOrigin;
+  let base = normalizeDiscoveryBase(`${origin}${FALLBACK_PATH}`, origin);
+  if (page.ok) {
+    let marker = findDiscoveryBase(page.text, FALLBACK_BASE_PATTERNS, origin);
+    if (!marker) {
+      const scripts = discoveryScriptUrls(page.text, origin);
+      const results = await Promise.allSettled(
+        scripts.slice(0, 2).map((script) => fetchDiscoveryResource(script, 3500))
+      );
+      for (const result of results) {
+        if (result.status !== "fulfilled" || !result.value?.ok) continue;
+        marker = findDiscoveryBase(result.value.text, FALLBACK_BASE_PATTERNS, origin);
+        if (marker) break;
+      }
+    }
+    if (marker) {
+      try {
+        const parsed = new URL(marker);
+        const originHost = new URL(origin).hostname.toLowerCase();
+        if (parsed.pathname.length > 1 || parsed.hostname.toLowerCase() !== originHost) base = marker;
+      } catch {
+        // pakai alamat asal + path bawaan
+      }
+    }
+  }
+  if (!base) throw new Error("Alamat sumber tidak ditemukan.");
+  return { base, origin };
+}
+
+async function resolvePrimaryContext(force = false) {
+  if (!force && primaryContext && primaryContextExpires > Date.now()) return primaryContext;
+  if (primaryContext && Date.now() - primaryDiscoveryAt < 2 * 60 * 1000) return primaryContext;
+  if (primaryDiscoveryPromise) return primaryDiscoveryPromise;
+  primaryDiscoveryPromise = (async () => {
+    try {
+      const found = await discoverPrimary();
+      primaryContext = found;
+      primaryContextExpires = Date.now() + DISCOVERY_TTL;
+      return found;
+    } catch {
+      if (!primaryContext) primaryContext = DEFAULT_PRIMARY_CONTEXT;
+      primaryContextExpires = Date.now() + DISCOVERY_RETRY_TTL;
+      return primaryContext;
+    } finally {
+      primaryDiscoveryAt = Date.now();
+      primaryDiscoveryPromise = null;
+    }
+  })();
+  return primaryDiscoveryPromise;
+}
+
+async function resolveFallbackContext(force = false) {
+  if (!force && fallbackContext && fallbackContextExpires > Date.now()) return fallbackContext;
+  if (fallbackContext && Date.now() - fallbackDiscoveryAt < 2 * 60 * 1000) return fallbackContext;
+  if (fallbackDiscoveryPromise) return fallbackDiscoveryPromise;
+  fallbackDiscoveryPromise = (async () => {
+    try {
+      const found = await discoverFallback();
+      fallbackContext = found;
+      fallbackContextExpires = Date.now() + DISCOVERY_TTL;
+      return found;
+    } catch {
+      if (!fallbackContext) fallbackContext = DEFAULT_FALLBACK_CONTEXT;
+      fallbackContextExpires = Date.now() + DISCOVERY_RETRY_TTL;
+      return fallbackContext;
+    } finally {
+      fallbackDiscoveryAt = Date.now();
+      fallbackDiscoveryPromise = null;
+    }
+  })();
+  return fallbackDiscoveryPromise;
+}
 
 function cacheSet(key, promise) {
   if (htmlCache.size >= 30) {
@@ -62,14 +194,15 @@ function cacheSet(key, promise) {
 }
 
 async function fetchHtml(pathname, options = {}) {
-  const key = pathname;
+  const context = currentPrimaryContext();
+  const key = `${context.base}:${pathname}`;
   const cached = htmlCache.get(key);
   if (!options.fresh && cached && cached.expires > Date.now()) {
     return cached.promise;
   }
 
   const promise = (async () => {
-    const target = `${UPSTREAM_BASE}${pathname}`;
+    const target = `${context.base}${pathname}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
     let response;
@@ -99,7 +232,14 @@ async function fetchHtml(pathname, options = {}) {
   try {
     return await promise;
   } catch (err) {
-    htmlCache.delete(key);
+    const current = htmlCache.get(key);
+    if (current && current.promise === promise) htmlCache.delete(key);
+    if (!options.retried) {
+      const discovered = await resolvePrimaryContext(true).catch(() => null);
+      if (discovered && (discovered.base !== context.base || discovered.origin !== context.origin)) {
+        return fetchHtml(pathname, { ...options, fresh: true, retried: true });
+      }
+    }
     throw err;
   }
 }
@@ -117,15 +257,8 @@ function scrubFallback(node, seen = new Set()) {
   Object.keys(node).forEach((key) => scrubFallback(node[key], seen));
 }
 
-async function fetchFallbackData(pathname, params) {
-  const search = new URLSearchParams();
-  if (params) {
-    for (const [key, value] of params) {
-      if (key !== "path" && value !== "") search.append(key, value);
-    }
-  }
-  const qs = search.toString();
-  const target = `${FALLBACK_BASE}${pathname}${qs ? `?${qs}` : ""}`;
+async function fetchFallbackAttempt(context, pathname, qs) {
+  const target = `${context.base}${pathname}${qs ? `?${qs}` : ""}`;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
@@ -136,6 +269,7 @@ async function fetchFallbackData(pathname, params) {
         "user-agent": "Mozilla/5.0 (compatible; Animekuy/1.0)",
         accept: "application/json",
       },
+      redirect: "follow",
       signal: controller.signal,
     });
   } finally {
@@ -165,6 +299,26 @@ async function fetchFallbackData(pathname, params) {
 
   scrubFallback(payload);
   return payload.data;
+}
+
+async function fetchFallbackData(pathname, params) {
+  const search = new URLSearchParams();
+  if (params) {
+    for (const [key, value] of params) {
+      if (key !== "path" && value !== "") search.append(key, value);
+    }
+  }
+  const qs = search.toString();
+  const context = currentFallbackContext();
+  try {
+    return await fetchFallbackAttempt(context, pathname, qs);
+  } catch (err) {
+    const discovered = await resolveFallbackContext(true).catch(() => null);
+    if (discovered && (discovered.base !== context.base || discovered.origin !== context.origin)) {
+      return fetchFallbackAttempt(discovered, pathname, qs);
+    }
+    throw err;
+  }
 }
 
 function sanitizeText(value) {
@@ -291,7 +445,7 @@ function normalizeUrl(raw) {
   let value = decodeEntities(String(raw ?? "").trim());
   if (!value) return "";
   if (value.startsWith("//")) value = `https:${value}`;
-  if (value.startsWith("/")) value = `${UPSTREAM_BASE}${value}`;
+  if (value.startsWith("/")) value = `${currentPrimaryContext().base}${value}`;
   return /^https?:\/\//i.test(value) ? value : "";
 }
 
