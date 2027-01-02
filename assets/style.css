@@ -415,6 +415,25 @@ img {
   color: var(--champagne);
 }
 
+.header-pill--drakor {
+  border-color: #7a2940;
+  background: linear-gradient(135deg, #3b0f1f, #20070e);
+  color: #ffe3eb;
+}
+
+.header-pill--drakor svg {
+  color: #ff9db5;
+}
+
+.header-pill--drakor:hover {
+  border-color: #e394aa;
+  color: #fff;
+}
+
+.header-pill--drakor.active svg {
+  color: var(--champagne);
+}
+
 .header-pill.active {
   border-color: #e394aa;
   background: linear-gradient(135deg, #a83252, #6e142b);
@@ -581,6 +600,22 @@ body.drawer-open {
 .menu-link:hover {
   border-color: #5c1c2d;
   background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.menu-link--drakor {
+  border-color: #6b2338;
+  background: linear-gradient(135deg, #3a101e, #250913);
+  color: #ffe9ef;
+}
+
+.menu-link--drakor .ui-icon:first-child {
+  color: #ff9db5;
+}
+
+.menu-link--drakor:hover {
+  border-color: #a33d5c;
+  background: linear-gradient(135deg, #4a1427, #300c18);
   color: #fff;
 }
 
@@ -898,6 +933,22 @@ main {
   background: linear-gradient(135deg, #c64a68, #8e2440);
   border-color: rgba(234, 215, 188, 0.35);
   color: #fff;
+}
+
+.section-tab--drakor {
+  border-color: rgba(234, 215, 188, 0.32);
+  background: linear-gradient(135deg, rgba(198, 74, 104, 0.58), rgba(124, 24, 48, 0.58));
+  color: #fff;
+  --btn-lip: #4b0c1d;
+}
+
+.section-tab--drakor .ui-icon {
+  color: var(--champagne);
+}
+
+.section-tab--drakor:hover {
+  background: linear-gradient(135deg, #c64a68, #8e2440);
+  border-color: rgba(234, 215, 188, 0.55);
 }
 
 .film-tabs .section-tab {
@@ -1277,11 +1328,22 @@ main {
   background: var(--accent);
 }
 
-.side-head span {
+.side-head span,
+.side-head .side-more {
   margin-left: auto;
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.side-head .side-more {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.side-head .side-more:hover {
+  color: var(--champagne);
 }
 
 .filter-form {
@@ -1337,6 +1399,15 @@ main {
   color: var(--muted);
   font-size: 11px;
   text-align: center;
+}
+
+.filter-note a {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.filter-note a:hover {
+  color: var(--champagne);
 }
 
 .trend-list {
@@ -2404,6 +2475,28 @@ main {
   color: var(--accent);
 }
 
+.footer-tagline {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.footer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-left: auto;
+}
+
+.footer-nav a {
+  color: #e9d9dd;
+  font-weight: 700;
+}
+
+.footer-nav a:hover {
+  color: var(--accent);
+}
+
 /* ============ Toast ============ */
 .toast {
   position: fixed;
@@ -2635,8 +2728,18 @@ main {
   }
   .section-tabs {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
     width: 100%;
+  }
+  .section-tab {
+    padding: 6px 3px;
+    gap: 4px;
+    font-size: 11px;
+  }
+  .section-tab .ui-icon {
+    width: 12px;
+    height: 12px;
   }
   .film-tabs {
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -2851,9 +2954,9 @@ main {
   }
   .section-tabs {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     width: 100%;
-    gap: 6px;
+    gap: 4px;
   }
   .film-tabs {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2863,9 +2966,29 @@ main {
     align-items: center;
     justify-content: center;
     min-width: 0;
-    padding: 7px 8px;
+    padding: 7px 2px;
+    gap: 0;
+    font-size: 11px;
     text-align: center;
     white-space: nowrap;
+  }
+  .section-tab .ui-icon {
+    display: none;
+  }
+  .header-actions {
+    gap: 4px;
+  }
+  .header-left {
+    gap: 8px;
+  }
+  .header-pill {
+    gap: 4px;
+    padding: 7px 8px;
+    font-size: 11.5px;
+  }
+  .header-pill svg {
+    width: 14px;
+    height: 14px;
   }
   .menu-toggle {
     width: 36px;
@@ -3423,6 +3546,26 @@ main {
 
   .film-card-title {
     font-size: 12px;
+  }
+
+  .brand-text strong {
+    font-size: 18px;
+  }
+
+  .header-pill {
+    padding-inline: 7px;
+    font-size: 11px;
+  }
+
+  .section-tab {
+    padding-inline: 1px;
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 340px) {
+  .header-pill--schedule {
+    display: none;
   }
 }
 

@@ -514,6 +514,7 @@ const UI_ICONS = {
   checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
   film:
     '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+  tv: '<rect x="2" y="7" width="20" height="13" rx="2"/><path d="m8 2 4 5 4-5"/>',
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
   grid4:
     '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -793,11 +794,11 @@ function renderMenuNav(route) {
     </a>`;
   }).join("");
   const filmLinks = [
-    ["drakor", "Drakor", "play"],
+    ["drakor", "Drakor & Film", "tv"],
   ].map(([key, label, icon]) => {
     const href = "#/film";
     const isActive = route.path === "/film" || route.path.startsWith("/film/");
-    return `<a class="menu-link" href="${href}" ${isActive ? 'aria-current="page"' : ""}>
+    return `<a class="menu-link menu-link--drakor" href="${href}" ${isActive ? 'aria-current="page"' : ""}>
       ${uiIcon(icon)}${label}${uiIcon("chevronRight")}
     </a>`;
   }).join("");
@@ -817,6 +818,34 @@ function showMenuTrending(items) {
   menuTrending.innerHTML = items?.length
     ? items.slice(0, 5).map((item, i) => trendRow(item, i)).join("")
     : '<p class="empty-note">Trending belum tersedia.</p>';
+}
+
+// Beranda juga menampilkan cuplikan katalog Drakor agar tidak terkesan anime saja.
+let filmHomeRequest;
+function fetchFilmHome() {
+  if (!filmHomeRequest) {
+    filmHomeRequest = api("/film/home").finally(() => { filmHomeRequest = null; });
+  }
+  return filmHomeRequest;
+}
+
+async function loadSidebarDrakor(token) {
+  const box = document.getElementById("drakor-list");
+  if (!box) return;
+  try {
+    const data = await fetchFilmHome();
+    if (token !== renderToken) return;
+    const target = document.getElementById("drakor-list");
+    if (!target) return;
+    const items = (data.latest?.animeList || []).slice(0, 5);
+    target.innerHTML = items.length
+      ? items.map((item, i) => trendRow(item, i)).join("")
+      : '<p class="empty-note">Drakor belum tersedia.</p>';
+  } catch {
+    if (token !== renderToken) return;
+    const target = document.getElementById("drakor-list");
+    if (target) target.innerHTML = '<p class="empty-note">Drakor belum tersedia.</p>';
+  }
 }
 
 function openMenu() {
@@ -877,6 +906,7 @@ async function renderHome(token, params) {
                   `<a class="section-tab ${key === activeTab ? "active" : ""}" ${key === activeTab ? 'aria-current="page"' : ""} href="#/?tab=${key}">${uiIcon(icon)}<span>${label}</span></a>`
               )
               .join("")}
+            <a class="section-tab section-tab--drakor" href="#/film">${uiIcon("tv")}<span>Drakor</span></a>
           </div>
         </div>
         <div id="home-content">${skeletonGrid(10)}</div>
@@ -898,8 +928,15 @@ async function renderHome(token, params) {
             </select>
             <input class="full" id="filter-query" type="search" aria-label="Judul anime" placeholder="Judul anime (opsional)" autocomplete="off" />
             <button type="submit">Terapkan Filter</button>
-            <p class="filter-note">Pilih status atau cari berdasarkan judul dan genre.</p>
+            <p class="filter-note">Filter untuk katalog anime. <a href="#/film">Buka Drakor →</a></p>
           </form>
+        </div>
+
+        <div class="side-panel">
+          <div class="side-head">Drakor Pilihan <a class="side-more" href="#/film">Lihat semua</a></div>
+          <div class="trend-list" id="drakor-list">
+            <div class="loading"><span class="spinner"></span> Memuat...</div>
+          </div>
         </div>
 
         <div class="side-panel">
@@ -921,6 +958,7 @@ async function renderHome(token, params) {
 
   const filterForm = document.getElementById("filter-form");
   placeHomeFilter();
+  loadSidebarDrakor(token);
   if (filterForm) {
     const statusSel = document.getElementById("filter-status");
     if (statusSel && ["ongoing", "completed", "movie", "schedule"].includes(activeTab)) {
@@ -1065,7 +1103,7 @@ async function renderSearch(token, params) {
   const query = (params.get("q") || "").trim();
   const genreId = (params.get("genre") || "").trim();
   if (!query) {
-    app.innerHTML = `<div class="panel"><h2>Pencarian</h2><p>Ketik judul anime di kolom pencarian atas.</p></div>`;
+    app.innerHTML = `<div class="panel"><h2>Pencarian</h2><p>Ketik judul anime atau drakor di kolom pencarian atas.</p></div>`;
     return;
   }
 
@@ -1116,7 +1154,7 @@ async function renderSearch(token, params) {
               : ""
           }`
         : `<div class="panel empty-search" role="status">
-      ${uiIcon("search")}<strong>Anime tidak ditemukan</strong>
+      ${uiIcon("search")}<strong>Anime atau drakor tidak ditemukan</strong>
       <p>Coba gunakan sebagian judul atau periksa ejaannya.</p>
       <button type="button" class="btn btn-primary" id="edit-search">Ubah pencarian</button>
       ${genreId ? `<a class="btn" href="#/search?q=${encodeURIComponent(query)}">Cari di semua genre</a>` : ""}
@@ -1183,7 +1221,7 @@ function filmCard(item) {
   const poster = posterUrl(item.poster);
   const isMovie = /movie|film/i.test(String(item.type || "")) || String(item.animeId || item.id || "").startsWith("m_");
   const epCount = Number(String(item.episodes || "").match(/\d+/)?.[0] || 0);
-  const badge = isMovie ? "Film" : epCount > 0 ? `Ep ${epCount}` : "Series";
+  const badge = isMovie ? "Film" : epCount > 0 ? `Ep ${epCount}` : "Drakor";
   const year = String(item.year || "").match(/\d{4}/)?.[0] || "";
   const views = formatCompactNumber(item.views);
   const region = String(item.platformName || item.country || "").trim();
@@ -1272,7 +1310,7 @@ async function renderFilmHome(token) {
     <div class="film-home-head">
       <div>
         <h1>Drakor</h1>
-        <p class="film-home-sub">Drama dan film pilihan terbaru, populer, dan Drama Korea.</p>
+        <p class="film-home-sub">Nonton drama Korea, film, dan series pilihan dengan subtitle Indonesia.</p>
       </div>
     </div>
     <div class="panel"><div class="loading"><span class="spinner"></span> Memuat katalog Drakor...</div></div>
@@ -1299,7 +1337,7 @@ async function renderFilmHome(token) {
     <div class="film-home-head">
       <div>
         <h1>Drakor</h1>
-        <p class="film-home-sub">Drama dan film pilihan terbaru, populer, dan Drama Korea.</p>
+        <p class="film-home-sub">Nonton drama Korea, film, dan series pilihan dengan subtitle Indonesia.</p>
       </div>
       ${filmCategoryMenu(platforms)}
     </div>
@@ -1580,7 +1618,6 @@ async function renderAnime(token, animeId) {
   const synopsis = paragraphs.join("\n").trim();
   const score = scoreValue(data.score);
   const watchPath = filmDetail ? `#/film/episode/${encodeURIComponent(data.watchId || animeId)}` : "";
-  const detailPath = filmDetail ? `#/film/watch/${encodeURIComponent(animeId)}` : `#/anime/${encodeURIComponent(animeId)}`;
 
   const metaRows = filmDetail
     ? [
@@ -1606,7 +1643,7 @@ async function renderAnime(token, animeId) {
   app.innerHTML = `
     <div class="crumbs">
       ${filmDetail ? `<a href="#/film">Drakor</a>` : `<a href="#/">Beranda</a>`}<span>/</span>
-      ${filmDetail && data.filmKind === "series" ? `<a href="${detailPath}">${esc(data.title)}</a>` : `<span>${esc(data.title)}</span>`}
+      <span>${esc(data.title)}</span>
     </div>
 
     <section class="detail-head">
@@ -1617,7 +1654,8 @@ async function renderAnime(token, animeId) {
         <h1>${esc(data.title)}</h1>
         ${data.english || data.japanese ? `<p class="alt-titles">${esc(data.english || data.japanese)}</p>` : ""}
         <div class="badges">
-          ${data.status ? `<span class="pill accent">${esc(data.status)}</span>` : ""}
+          ${filmDetail ? `<span class="pill accent">Drakor</span>` : ""}
+          ${data.status ? `<span class="pill${filmDetail ? "" : " accent"}">${esc(data.status)}</span>` : ""}
           ${data.type ? `<span class="pill">${esc(data.type)}</span>` : ""}
           ${score ? `<span class="pill">★ ${esc(score)}</span>` : ""}
         </div>
@@ -2384,7 +2422,15 @@ async function handleRoute() {
     heroTimer = null;
   }
 
-  document.querySelector(".header-pill")?.classList.toggle("active", route.path === "/schedule");
+  document.querySelectorAll(".header-pill[data-nav]").forEach((pill) => {
+    const nav = pill.dataset.nav;
+    const isActive =
+      (nav === "schedule" && route.path === "/schedule") ||
+      (nav === "drakor" && (route.path === "/film" || route.path.startsWith("/film/")));
+    pill.classList.toggle("active", isActive);
+    if (isActive) pill.setAttribute("aria-current", "page");
+    else pill.removeAttribute("aria-current");
+  });
 
   searchInput.value = route.path === "/search" ? route.params.get("q") || "" : "";
   renderMenuNav(route);
