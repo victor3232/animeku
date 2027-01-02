@@ -1198,7 +1198,7 @@ export default async function handler(req, res) {
     const isFilmEndpoint = Boolean(
       filmParts &&
         ((filmParts.length === 1 &&
-          ["home", "list", "search", "genres"].includes(filmParts[0])) ||
+          ["home", "list", "search", "genres", "platforms"].includes(filmParts[0])) ||
           (filmParts.length === 2 &&
             ["detail", "episode", "genres", "server"].includes(filmParts[0])))
     );

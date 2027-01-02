@@ -514,6 +514,9 @@ const UI_ICONS = {
   checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
   film:
     '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
+  grid4:
+    '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
 };
 
 function uiIcon(name) {
@@ -1156,64 +1159,250 @@ async function renderGenre(token, genreId) {
   `;
 }
 
-const filmTypes = [
-  { key: "drakor", label: "Drakor", icon: "playCircle" },
-];
+const filmSortLabels = {
+  new: "Terbaru",
+  popular: "Populer",
+  title: "Judul A-Z",
+  random: "Acak",
+};
 
-async function renderFilm(token, params) {
-  const type = "drakor";
-  const genre = (params.get("genre") || "").trim();
-  const page = Math.max(1, Number(params.get("page") || 1) || 1);
-  const activeMeta = filmTypes[0];
-  const title = genre
-    ? `Genre: ${genre.replace(/-/g, " ")}`
-    : "Drakor Terbaru";
+function formatCompactNumber(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) return "";
+  if (number >= 1000000) {
+    return `${(number / 1000000).toFixed(1).replace(".", ",").replace(",0", "")}jt`;
+  }
+  if (number >= 1000) {
+    return `${(number / 1000).toFixed(1).replace(".", ",").replace(",0", "")}rb`;
+  }
+  return String(Math.round(number));
+}
+
+function filmCard(item) {
+  const href = mediaHref(item, { media: "film", tab: "film" });
+  const poster = posterUrl(item.poster);
+  const isMovie = /movie|film/i.test(String(item.type || "")) || String(item.animeId || item.id || "").startsWith("m_");
+  const epCount = Number(String(item.episodes || "").match(/\d+/)?.[0] || 0);
+  const badge = isMovie ? "Film" : epCount > 0 ? `Ep ${epCount}` : "Series";
+  const year = String(item.year || "").match(/\d{4}/)?.[0] || "";
+  const views = formatCompactNumber(item.views);
+  const region = String(item.platformName || item.country || "").trim();
+  const metaParts = [];
+  if (year) metaParts.push(esc(year));
+  if (views) metaParts.push(`<span class="film-card-views">${uiIcon("eye")} ${esc(views)}</span>`);
+  else if (region) metaParts.push(esc(region));
+  const meta = metaParts.join('<span class="film-meta-sep">·</span>');
+
+  return `<article class="film-card">
+    <a class="film-card-link" href="${href}">
+      <div class="film-card-poster">
+        ${poster ? `<img loading="lazy" referrerpolicy="no-referrer" src="${poster}" alt="${esc(item.title)}" onerror="this.remove()">` : ""}
+        <span class="film-card-badge">${esc(badge)}</span>
+        <span class="film-card-play">${uiIcon("play")}</span>
+      </div>
+      <h3 class="film-card-title">${esc(item.title)}</h3>
+      ${meta ? `<p class="film-card-meta">${meta}</p>` : ""}
+    </a>
+  </article>`;
+}
+
+function filmRail(id, title, items, seeAllHref) {
+  const cards = Array.isArray(items) && items.length
+    ? items.map((item) => filmCard(item)).join("")
+    : `<p class="empty-note film-rail-empty">Belum ada judul di kategori ini.</p>`;
+  return `<section class="film-section" aria-labelledby="film-section-${id}">
+    <div class="film-section-head">
+      <h2 id="film-section-${id}">${esc(title)}</h2>
+      <div class="film-section-actions">
+        <button class="rail-btn" type="button" data-rail-prev aria-label="Geser ${esc(title)} ke kiri">${uiIcon("chevronLeft")}</button>
+        <button class="rail-btn" type="button" data-rail-next aria-label="Geser ${esc(title)} ke kanan">${uiIcon("chevronRight")}</button>
+        <a class="film-see-all" href="${seeAllHref}">Lihat semua</a>
+      </div>
+    </div>
+    <div class="film-rail" data-rail tabindex="0" aria-label="${esc(title)}">${cards}</div>
+  </section>`;
+}
+
+function filmCategoryMenu(platforms, activePlatform = "") {
+  const current = String(activePlatform || "");
+  const rows = [
+    { id: "", name: "Semua Drakor & Film", href: "#/film?sort=new&kind=all" },
+    ...(Array.isArray(platforms) ? platforms : []).map((platform) => ({
+      id: String(platform.id || ""),
+      name: platform.name,
+      href: `#/film?platform=${encodeURIComponent(platform.id)}&kind=all`,
+    })),
+  ];
+  return `<details class="film-category">
+    <summary class="film-category-toggle">${uiIcon("grid4")}<span>Kategori</span></summary>
+    <div class="film-category-panel">
+      ${rows
+        .map(
+          (row) =>
+            `<a class="film-category-item ${row.id === current ? "active" : ""}" href="${row.href}" ${row.id === current ? 'aria-current="page"' : ""}>${esc(row.name)}</a>`
+        )
+        .join("")}
+    </div>
+  </details>`;
+}
+
+function bindFilmRails(root = app) {
+  root.querySelectorAll(".film-section").forEach((section) => {
+    const rail = section.querySelector("[data-rail]");
+    const prev = section.querySelector("[data-rail-prev]");
+    const next = section.querySelector("[data-rail-next]");
+    if (!rail) return;
+    const step = () => Math.max(rail.clientWidth * 0.82, 260);
+    prev?.addEventListener("click", () => rail.scrollBy({ left: -step(), behavior: "smooth" }));
+    next?.addEventListener("click", () => rail.scrollBy({ left: step(), behavior: "smooth" }));
+    const sync = () => {
+      const maxScroll = rail.scrollWidth - rail.clientWidth;
+      if (prev) prev.disabled = rail.scrollLeft <= 2;
+      if (next) next.disabled = maxScroll <= 2 || rail.scrollLeft >= maxScroll - 2;
+    };
+    rail.addEventListener("scroll", sync, { passive: true });
+    window.addEventListener("resize", sync);
+    requestAnimationFrame(sync);
+  });
+}
+
+async function renderFilmHome(token) {
+  app.innerHTML = `
+    <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Drakor</span></div>
+    <div class="film-home-head">
+      <div>
+        <h1>Drakor</h1>
+        <p class="film-home-sub">Drama dan film pilihan terbaru, populer, dan Drama Korea.</p>
+      </div>
+    </div>
+    <div class="panel"><div class="loading"><span class="spinner"></span> Memuat katalog Drakor...</div></div>
+  `;
+
+  const data = await api("/film/home");
+  if (token !== renderToken) return;
+
+  const latest = data.latest?.animeList || [];
+  const popular = data.popular?.animeList || [];
+  const korea = data.korea?.animeList || [];
+  const platforms = data.platforms || [];
+  if (!latest.length && !popular.length && !korea.length) {
+    app.innerHTML = `
+      <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Drakor</span></div>
+      <div class="film-home-head"><div><h1>Drakor</h1></div>${filmCategoryMenu(platforms)}</div>
+      <div class="panel empty-search" role="status">${uiIcon("film")}<strong>Katalog Drakor belum tersedia</strong><p>Coba muat ulang beberapa saat lagi.</p></div>
+    `;
+    return;
+  }
 
   app.innerHTML = `
     <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Drakor</span></div>
-    <div class="section-bar">
-      <h2>${esc(title)}</h2>
-      <div class="section-tabs film-tabs">
-        ${filmTypes
-          .map(
-            (item) =>
-              `<a class="section-tab ${item.key === type && !genre ? "active" : ""}" ${item.key === type && !genre ? 'aria-current="page"' : ""} href="#/film">${uiIcon(item.icon)}<span>${item.label}</span></a>`
-          )
-          .join("")}
+    <div class="film-home-head">
+      <div>
+        <h1>Drakor</h1>
+        <p class="film-home-sub">Drama dan film pilihan terbaru, populer, dan Drama Korea.</p>
       </div>
+      ${filmCategoryMenu(platforms)}
     </div>
-    ${skeletonGrid(10)}
+    ${filmRail("latest", "Terbaru", latest, "#/film?sort=new&kind=all")}
+    ${filmRail("popular", "Populer", popular, "#/film?sort=popular&kind=all")}
+    ${filmRail("korea", "Drama Korea", korea, "#/film?platform=1&kind=all&sort=new")}
+  `;
+  bindFilmRails();
+}
+
+async function renderFilm(token, params) {
+  const genre = (params.get("genre") || "").trim();
+  const page = Math.max(1, Number(params.get("page") || 1) || 1);
+  const sortRaw = String(params.get("sort") || "").toLowerCase();
+  const sort = Object.prototype.hasOwnProperty.call(filmSortLabels, sortRaw) ? sortRaw : "";
+  const platform = String(params.get("platform") || params.get("platformId") || "").match(/^\d+/)?.[0] || "";
+  const kindRaw = params.get("kind");
+  const hasListFilter = Boolean(
+    genre || page > 1 || params.has("sort") || params.has("platform") || params.has("platformId") || params.has("kind")
+  );
+  if (!hasListFilter) {
+    await renderFilmHome(token);
+    return;
+  }
+
+  const kind =
+    kindRaw === null
+      ? sort || platform
+        ? "all"
+        : "series"
+      : kindRaw === "all" || kindRaw === ""
+        ? "all"
+        : kindRaw === "movie"
+          ? "movie"
+          : "series";
+
+  app.innerHTML = `
+    <div class="crumbs"><a href="#/">Beranda</a><span>/</span><a href="#/film">Drakor</a><span>/</span><span>Memuat...</span></div>
+    <div class="panel"><div class="loading"><span class="spinner"></span> Memuat katalog Drakor...</div></div>
   `;
 
-  const data = await api("/film/list", { type, page, genre });
+  const [listResult, platformResult] = await Promise.allSettled([
+    api("/film/list", { type: "drakor", page, genre, sort, platform, kind }),
+    api("/film/platforms").catch(() => ({ platformList: [] })),
+  ]);
   if (token !== renderToken) return;
-
+  if (listResult.status === "rejected") throw listResult.reason;
+  const data = listResult.value || {};
+  const platforms = platformResult.status === "fulfilled" ? platformResult.value?.platformList || [] : [];
+  const activePlatform = platforms.find((item) => String(item.id) === platform);
   const list = data.animeList || [];
+
+  let title = "Terbaru";
+  if (genre) title = `Genre: ${genre.replace(/-/g, " ")}`;
+  else if (platform) title = activePlatform?.name || "Kategori";
+  else if (sort && filmSortLabels[sort]) title = filmSortLabels[sort];
+
+  const quickItems = [
+    { key: "latest", label: "Terbaru", href: "#/film?sort=new&kind=all" },
+    { key: "popular", label: "Populer", href: "#/film?sort=popular&kind=all" },
+    { key: "korea", label: "Drama Korea", href: "#/film?platform=1&kind=all&sort=new" },
+  ];
+  const activeQuick = genre
+    ? ""
+    : platform === "1" && !activePlatform?.name?.match(/film/i)
+      ? "korea"
+      : platform
+        ? ""
+        : sort === "popular"
+          ? "popular"
+          : "latest";
+
   const pageQuery = (nextPage) => {
     const qs = new URLSearchParams();
-    if (type !== "latest") qs.set("type", type);
+    if (sort) qs.set("sort", sort);
+    if (platform) qs.set("platform", platform);
     if (genre) qs.set("genre", genre);
+    if (kind) qs.set("kind", kind);
     if (nextPage > 1) qs.set("page", String(nextPage));
     const query = qs.toString();
     return `#/film${query ? `?${query}` : ""}`;
   };
 
   app.innerHTML = `
-    <div class="crumbs"><a href="#/">Beranda</a><span>/</span><span>Drakor</span></div>
-    <div class="section-bar">
-      <h2>${esc(title)} <span class="pill">${list.length} judul</span></h2>
-      <div class="section-tabs film-tabs">
-        ${filmTypes
-          .map(
-            (item) =>
-              `<a class="section-tab ${item.key === type && !genre ? "active" : ""}" ${item.key === type && !genre ? 'aria-current="page"' : ""} href="#/film">${uiIcon(item.icon)}<span>${item.label}</span></a>`
-          )
-          .join("")}
+    <div class="crumbs"><a href="#/">Beranda</a><span>/</span><a href="#/film">Drakor</a><span>/</span><span>${esc(title)}</span></div>
+    <div class="film-home-head film-list-head">
+      <div>
+        <h1>${esc(title)}</h1>
+        <p class="film-home-sub">${list.length ? `${list.length} judul ditampilkan` : "Katalog Drakor & film"}</p>
       </div>
+      ${filmCategoryMenu(platforms, platform)}
+    </div>
+    <div class="film-quick-tabs" role="navigation" aria-label="Kategori Drakor">
+      ${quickItems
+        .map(
+          (item) =>
+            `<a class="film-quick-tab ${item.key === activeQuick ? "active" : ""}" href="${item.href}" ${item.key === activeQuick ? 'aria-current="page"' : ""}>${esc(item.label)}</a>`
+        )
+        .join("")}
     </div>
     ${
       list.length
-        ? cardGrid(list, { media: "film", tab: "film" })
+        ? `<div class="film-grid">${list.map((item) => filmCard(item)).join("")}</div>`
         : `<div class="panel empty-search" role="status">${uiIcon("film")}<strong>Belum ada judul di kategori ini</strong><p>Coba kategori lain atau gunakan pencarian.</p></div>`
     }
     ${
