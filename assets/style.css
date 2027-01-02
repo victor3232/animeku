@@ -661,8 +661,6 @@ main {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  position: sticky;
-  top: 86px;
 }
 
 /* ============ Hero slider ============ */
@@ -835,30 +833,24 @@ main {
 .hero-dots {
   display: flex;
   align-items: center;
-  gap: 16px;
-  margin: 0 10px;
+  gap: 0;
+  margin: 0 4px;
 }
 
 .hero-dot {
   position: relative;
-  width: 8px;
-  height: 8px;
+  width: 40px;
+  height: 40px;
   padding: 0;
   border-radius: 8px;
   border: 0;
-  background: #a77a87;
+  background: radial-gradient(circle at 50% 50%, #a77a87 0 4px, transparent 4.5px);
   cursor: pointer;
 }
 
-.hero-dot::before {
-  content: "";
-  position: absolute;
-  inset: -12px -8px;
-}
-
 .hero-dot.active {
-  width: 22px;
-  background: var(--champagne);
+  width: 46px;
+  background: linear-gradient(var(--champagne), var(--champagne)) center / 22px 8px no-repeat;
 }
 
 /* ============ Section bar ============ */
@@ -957,11 +949,18 @@ main {
 }
 
 .search-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 22px 6px 12px;
   color: var(--text);
   font-size: 15px;
   font-weight: 800;
   letter-spacing: -0.2px;
+}
+
+.search-group-title .count-pill {
+  margin-left: 0;
 }
 
 .search-group-title:first-of-type {
@@ -1747,6 +1746,35 @@ main {
 
 .synopsis p {
   margin: 0 0 10px;
+}
+
+.synopsis--clamped {
+  position: relative;
+  max-height: 12.6em;
+  overflow: hidden;
+}
+
+.synopsis--clamped::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 4.5em;
+  background: linear-gradient(180deg, transparent, var(--panel) 82%);
+  pointer-events: none;
+}
+
+.synopsis--clamped.expanded {
+  max-height: none;
+}
+
+.synopsis--clamped.expanded::after {
+  display: none;
+}
+
+.synopsis-toggle {
+  margin-top: 6px;
+  padding: 7px 12px;
+  font-size: 12px;
 }
 
 .genre-list {
@@ -2606,19 +2634,13 @@ main {
 }
 
 .hero-dot {
-  --btn-depth: 2px;
-  --btn-press-y: 1px;
-  --btn-lip: #2a141c;
-  --btn-raised: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --btn-raised-hover: 0 2px 4px rgba(0, 0, 0, 0.32);
-  --btn-raised-pressed: 0 0 1px rgba(0, 0, 0, 0.2);
+  box-shadow: none;
+  transform: none;
 }
 
-.hero-dot.active {
-  --btn-lip: #b59a78;
-  --btn-raised: 0 0 8px rgba(234, 215, 188, 0.65);
-  --btn-raised-hover: 0 0 10px rgba(234, 215, 188, 0.75);
-  --btn-raised-pressed: 0 0 4px rgba(234, 215, 188, 0.5);
+.hero-dot:active {
+  box-shadow: none;
+  transform: none;
 }
 
 /* ============ Responsive ============ */
@@ -2805,7 +2827,11 @@ main {
   }
   .hero-controls {
     left: 16px;
-    bottom: 11px;
+    bottom: 9px;
+  }
+  .hero-controls .btn {
+    width: 40px;
+    height: 40px;
   }
   .hero-dots {
     margin-right: auto;
@@ -3011,6 +3037,112 @@ main {
 }
 
 /* ============ Drakor catalog ============ */
+.drakor-banner {
+  display: none;
+  align-items: center;
+  gap: 11px;
+  margin: 0 0 14px;
+  padding: 11px 13px;
+  border: 1px solid #6d2538;
+  border-radius: 12px;
+  background: radial-gradient(420px 130px at 100% 0%, rgba(215, 106, 132, 0.18), transparent 72%),
+    linear-gradient(135deg, #32101a, #1d0a11);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.26);
+  color: #fff;
+}
+
+.drakor-banner:hover {
+  border-color: var(--accent);
+}
+
+.drakor-banner-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border: 1px solid #6d2538;
+  border-radius: 10px;
+  background: #3a101e;
+  color: var(--champagne);
+}
+
+.drakor-banner-icon .ui-icon {
+  width: 19px;
+  height: 19px;
+}
+
+.drakor-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.drakor-banner-copy strong {
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.drakor-banner-copy small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.drakor-banner-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.drakor-banner:hover .drakor-banner-cta {
+  color: var(--champagne);
+}
+
+.drakor-banner-cta .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+
+@media (max-width: 900px) {
+  .drakor-banner {
+    display: flex;
+  }
+}
+
+@media (max-width: 520px) {
+  .drakor-banner {
+    gap: 9px;
+    padding: 10px 11px;
+  }
+
+  .drakor-banner-icon {
+    width: 34px;
+    height: 34px;
+  }
+
+  .drakor-banner-copy strong {
+    font-size: 12.5px;
+  }
+
+  .drakor-banner-copy small {
+    font-size: 10.5px;
+  }
+
+  .drakor-banner-cta {
+    font-size: 11.5px;
+  }
+}
+
 .film-home-head {
   position: relative;
   display: flex;

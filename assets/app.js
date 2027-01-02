@@ -882,8 +882,12 @@ const compactHome = matchMedia("(max-width: 900px)");
 function placeHomeFilter() {
   const panel = document.getElementById("home-filter");
   if (!panel) return;
-  if (compactHome.matches) app.querySelector(".section-bar").after(panel);
-  else app.querySelector(".sidebar").prepend(panel);
+  if (compactHome.matches) {
+    const anchor = app.querySelector(".drakor-banner") || app.querySelector(".section-bar");
+    anchor.after(panel);
+  } else {
+    app.querySelector(".sidebar").prepend(panel);
+  }
 }
 compactHome.addEventListener("change", placeHomeFilter);
 
@@ -909,6 +913,14 @@ async function renderHome(token, params) {
             <a class="section-tab section-tab--drakor" href="#/film">${uiIcon("tv")}<span>Drakor</span></a>
           </div>
         </div>
+        <a class="drakor-banner" href="#/film">
+          <span class="drakor-banner-icon">${uiIcon("tv")}</span>
+          <span class="drakor-banner-copy">
+            <strong>Drakor, Film &amp; Drama Asia</strong>
+            <small>Nonton drama Korea, film, dan series dengan subtitle Indonesia.</small>
+          </span>
+          <span class="drakor-banner-cta">Jelajahi ${uiIcon("chevronRight")}</span>
+        </a>
         <div id="home-content">${skeletonGrid(10)}</div>
       </div>
 
@@ -1146,11 +1158,11 @@ async function renderSearch(token, params) {
       list.length || filmList.length
         ? `${
             list.length
-              ? `<h3 class="search-group-title">Anime</h3>${cardGrid(list)}`
+              ? `<h3 class="search-group-title">Anime <span class="count-pill">${list.length}</span></h3>${cardGrid(list)}`
               : ""
           }${
             filmList.length
-              ? `<h3 class="search-group-title">Drakor</h3>${cardGrid(filmList, { media: "film", tab: "film" })}`
+              ? `<h3 class="search-group-title">Drakor <span class="count-pill">${filmList.length}</span></h3>${cardGrid(filmList, { media: "film", tab: "film" })}`
               : ""
           }`
         : `<div class="panel empty-search" role="status">
@@ -1475,6 +1487,7 @@ async function renderFilmWatch(token, id) {
       serverList: (quality.serverList || []).filter((server) => server?.serverId),
     }))
     .filter((quality) => quality.serverList.length > 0);
+  const hasDownloads = normalizeDownloads(episodeData.downloadUrl).length > 0;
   const allServers = qualities.flatMap((quality) => quality.serverList || []);
   const picked = await chooseInitialStream(allServers, episodeData.defaultStreamingUrl, token);
   if (token !== renderToken) return;
@@ -1549,10 +1562,14 @@ async function renderFilmWatch(token, id) {
           }
         </section>
 
-        <section class="panel">
-          <h2>Link Download</h2>
-          ${downloadsHtml(episodeData.downloadUrl)}
-        </section>
+        ${
+          hasDownloads
+            ? `<section class="panel">
+                <h2>Link Download</h2>
+                ${downloadsHtml(episodeData.downloadUrl)}
+              </section>`
+            : ""
+        }
 
         ${
           (data.synopsis?.paragraphs || []).length
@@ -1616,6 +1633,7 @@ async function renderAnime(token, animeId) {
   const batches = Array.isArray(data.batchList) ? data.batchList : [];
   const paragraphs = data.synopsis?.paragraphs || [];
   const synopsis = paragraphs.join("\n").trim();
+  const longSynopsis = synopsis.length > 420;
   const score = scoreValue(data.score);
   const watchPath = filmDetail ? `#/film/episode/${encodeURIComponent(data.watchId || animeId)}` : "";
 
@@ -1669,7 +1687,16 @@ async function renderAnime(token, animeId) {
       </div>
       <div class="detail-body">
         ${metaRows.length ? `<ul class="meta-list">${metaRows.map(([k, v]) => `<li><span>${esc(k)}:</span> ${esc(v)}</li>`).join("")}</ul>` : ""}
-        ${synopsis ? `<div class="synopsis">${synopsis.split("\n").filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join("")}</div>` : ""}
+        ${
+          synopsis
+            ? `<div class="synopsis ${longSynopsis ? "synopsis--clamped" : ""}" id="detail-synopsis">${synopsis.split("\n").filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join("")}</div>
+              ${
+                longSynopsis
+                  ? `<button class="btn synopsis-toggle" id="synopsis-toggle" type="button" aria-expanded="false" aria-controls="detail-synopsis">Baca selengkapnya</button>`
+                  : ""
+              }`
+            : ""
+        }
         ${genreChips(data.genreList, Boolean(filmDetail))}
       </div>
     </section>
@@ -1710,6 +1737,17 @@ async function renderAnime(token, animeId) {
         : ""
     }
   `;
+
+  const synopsisToggle = document.getElementById("synopsis-toggle");
+  if (synopsisToggle) {
+    synopsisToggle.addEventListener("click", () => {
+      const box = document.getElementById("detail-synopsis");
+      if (!box) return;
+      const expanded = box.classList.toggle("expanded");
+      synopsisToggle.setAttribute("aria-expanded", String(expanded));
+      synopsisToggle.textContent = expanded ? "Tutup sinopsis" : "Baca selengkapnya";
+    });
+  }
 
   if (episodes.length) {
     document.getElementById("jump-episodes")?.addEventListener("click", () => {
@@ -2108,6 +2146,7 @@ async function renderEpisode(token, episodeId) {
       serverList: (quality.serverList || []).filter((server) => server?.serverId),
     }))
     .filter((quality) => quality.serverList.length > 0);
+  const hasDownloads = normalizeDownloads(data.downloadUrl).length > 0;
   const allServers = qualities.flatMap((quality) => quality.serverList || []);
   const synopsis = (data.synopsis?.paragraphs || []).join("\n").trim();
 
@@ -2245,10 +2284,14 @@ async function renderEpisode(token, episodeId) {
           }
         </nav>
 
-        <section class="panel">
-          <h2>Link Download</h2>
-          ${downloadsHtml(data.downloadUrl)}
-        </section>
+        ${
+          hasDownloads
+            ? `<section class="panel">
+                <h2>Link Download</h2>
+                ${downloadsHtml(data.downloadUrl)}
+              </section>`
+            : ""
+        }
 
         ${
           synopsis
