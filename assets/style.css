@@ -936,10 +936,10 @@ main {
 }
 
 .section-tab--drakor {
-  border-color: rgba(234, 215, 188, 0.32);
-  background: linear-gradient(135deg, rgba(198, 74, 104, 0.58), rgba(124, 24, 48, 0.58));
-  color: #fff;
-  --btn-lip: #4b0c1d;
+  border-color: rgba(234, 215, 188, 0.42);
+  background: linear-gradient(135deg, #35111f, #230811);
+  color: #ffe9ef;
+  --btn-lip: #2a0a13;
 }
 
 .section-tab--drakor .ui-icon {
@@ -948,7 +948,8 @@ main {
 
 .section-tab--drakor:hover {
   background: linear-gradient(135deg, #c64a68, #8e2440);
-  border-color: rgba(234, 215, 188, 0.55);
+  border-color: rgba(234, 215, 188, 0.6);
+  --btn-lip: #4b0c1d;
 }
 
 .film-tabs .section-tab {
